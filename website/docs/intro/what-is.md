@@ -66,9 +66,11 @@ Upgrade to Pro for production-ready feature packs that save weeks of development
 Install the generator and the Prisma CLI as dev dependencies, plus the runtime packages:
 
 ```bash
-pnpm add -D prisma prisma-zod-generator
-pnpm add zod @prisma/client
+pnpm add -D prisma@7 prisma-zod-generator
+pnpm add zod @prisma/client@7
 ```
+
+Keep the `@7`: Prisma 8 [removed `prisma generate`](../reference/troubleshooting.md#prisma-generate-is-a-prisma-7-command), which the generator needs.
 
 Add the generator to `schema.prisma`. A `prisma-client` or `prisma-client-js` generator must already be present — prisma-zod-generator reads the client configuration and errors out without one:
 

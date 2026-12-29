@@ -23,30 +23,34 @@ Zod 3.25+ and Zod 4 are both supported — the published peer range is `zod >=3.
 <TabItem value="npm" label="npm">
 
 ```bash
-npm install -D prisma prisma-zod-generator
-npm install zod @prisma/client
+npm install -D prisma@7 prisma-zod-generator
+npm install zod @prisma/client@7
 ```
 
 </TabItem>
 <TabItem value="yarn" label="yarn">
 
 ```bash
-yarn add -D prisma prisma-zod-generator
-yarn add zod @prisma/client
+yarn add -D prisma@7 prisma-zod-generator
+yarn add zod @prisma/client@7
 ```
 
 </TabItem>
 <TabItem value="pnpm" label="pnpm">
 
 ```bash
-pnpm add -D prisma prisma-zod-generator
-pnpm add zod @prisma/client
+pnpm add -D prisma@7 prisma-zod-generator
+pnpm add zod @prisma/client@7
 ```
 
 </TabItem>
 </Tabs>
 
-The generator runs at build time, so it belongs in `devDependencies` alongside the `prisma` CLI. Installing `prisma` locally also matters for correctness: this release requires Prisma 7 or newer, and the version check only runs when `prisma` is resolvable from your schema.
+:::caution Keep the `@7`
+Without it you get Prisma 8, which removed `prisma generate`, so step 4 fails. Already on Prisma 8? You can [run the generator next to it](../reference/troubleshooting.md#prisma-generate-is-a-prisma-7-command).
+:::
+
+The generator runs at build time, so it belongs in `devDependencies` alongside the `prisma` CLI. Installing `prisma` locally also matters for correctness: this release requires Prisma 7, and the version check only runs when `prisma` is resolvable from your schema.
 
 ## 2. Add generator to `schema.prisma`
 
