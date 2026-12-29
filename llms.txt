@@ -86,7 +86,7 @@
 
 > Prisma → Zod in one generate. Ship validated, typed data everywhere.
 
-Last updated: 2026-12-29 • Version: 3.4.1
+Last updated: 2026-12-29 • Version: 3.4.2
 
 ## Quick start
 

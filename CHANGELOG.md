@@ -1,3 +1,11 @@
+## [3.4.2](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.4.1...v3.4.2) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **generator:** write every object schema that an enabled operation imports ([#424](https://github.com/omar-dulaimi/prisma-zod-generator/issues/424)) ([994943d](https://github.com/omar-dulaimi/prisma-zod-generator/commit/994943de424e88eedb41ae7242b929959a7e3d85))
+* **objects:** apply [@zod](https://github.com/zod) rules on list fields to the list itself ([#426](https://github.com/omar-dulaimi/prisma-zod-generator/issues/426)) ([765ca97](https://github.com/omar-dulaimi/prisma-zod-generator/commit/765ca975509a7a94dc4c20d085591148d0b94a74))
+* **variants:** apply [@zod](https://github.com/zod) rules in array-based variants without breaking the file ([#425](https://github.com/omar-dulaimi/prisma-zod-generator/issues/425)) ([dfd7689](https://github.com/omar-dulaimi/prisma-zod-generator/commit/dfd7689888eefe86eb6f8352ac1764b30cccc0f9))
+
 ## [3.4.1](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.4.0...v3.4.1) (2026-12-29)
 
 ### 🐛 Bug Fixes
