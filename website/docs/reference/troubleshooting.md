@@ -33,6 +33,26 @@ ls node_modules/.bin | grep prisma-zod-generator
 
 A global install does not help: Prisma looks in the project, not on the global `PATH`.
 
+### `prisma generate` is a Prisma 7 command and is not available in Prisma 8 {#prisma-generate-is-a-prisma-7-command}
+
+**Cause**: Prisma 8 is installed. It replaced client generation with `prisma contract emit` and no longer runs generators. Installing `prisma` without a version gives you Prisma 8.
+
+**Fix**: if the project uses Prisma 7, ask for it by version:
+
+```bash
+npm install --save-dev prisma@7 @prisma/client@7
+npx prisma generate
+```
+
+If the project is already on Prisma 8, add the Prisma 7 CLI next to it. Its command is `prisma7`, so the two do not clash:
+
+```bash
+npm install --save-dev @prisma/prisma7@7
+npx prisma7 generate
+```
+
+This reads your `schema.prisma` the way Prisma 7 does, so the schema has to be one Prisma 7 accepts.
+
 ### `TS2835: Relative import paths need explicit file extensions in ECMAScript imports`
 
 **Cause**: `moduleResolution: "nodenext"` — or Node's native TypeScript type-stripping — requires explicit extensions on relative ESM imports.

@@ -23,9 +23,13 @@ A Prisma generator that emits [Zod](https://zod.dev) schemas from your Prisma sc
 ## Install
 
 ```bash
-npm install --save-dev prisma-zod-generator
-npm install zod
+npm install --save-dev prisma@7 prisma-zod-generator
+npm install zod @prisma/client@7
 ```
+
+Keep the `@7`: Prisma 8 removed `prisma generate`, which the generator needs. If your project is already on
+Prisma 8, you can
+[run the generator next to it](https://omar-dulaimi.github.io/prisma-zod-generator/docs/reference/troubleshooting#prisma-generate-is-a-prisma-7-command).
 
 Install the generator locally rather than globally: Prisma resolves the generator executable from
 `node_modules/.bin`, so a project-local install is what makes `provider = "prisma-zod-generator"` work.
