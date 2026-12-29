@@ -655,7 +655,7 @@ generator zod {
 
 ## What gets coerced
 
-When enabled, coercion applies to every **DMMF input type** — the filter objects (`WhereInput`, `WhereUniqueInput`, `ScalarFilter`…), CRUD input objects (`CreateInput`, `UpdateInput`, `UncheckedCreateInput`…), `Select`/`Include` objects and their nested children — to the arguments of the generated CRUD schemas (`select`, `take`, `skip`, `skipDuplicates`), and to the **`input` variant**. It does **not** apply to pure models, the `pure` and `result` variants, or operation result schemas, which keep strict `z.number()`, `z.boolean()`, etc., so read-model validation stays tight. (A field with its own `@zod.coerce()` annotation coerces everywhere.)
+When enabled, coercion applies to every **DMMF input type** — the filter objects (`WhereInput`, `WhereUniqueInput`, `ScalarFilter`…), CRUD input objects (`CreateInput`, `UpdateInput`, `UncheckedCreateInput`…), `Select`/`Include` objects and their nested children — to the arguments of the generated CRUD schemas (`select`, `take`, `skip`, `skipDuplicates`), and to the **`input` variant**. The selections of `count`, `aggregate` and `groupBy` are the exception: they only accept a real `true`. Coercion does **not** apply to pure models, the `pure` and `result` variants, or operation result schemas, which keep strict `z.number()`, `z.boolean()`, etc., so read-model validation stays tight. (A field with its own `@zod.coerce()` annotation coerces everywhere.)
 
 An annotated field keeps its full chain — `@zod.min(1)` on an `Int` with coercion enabled emits `z.coerce.number().int().min(1)`.
 
