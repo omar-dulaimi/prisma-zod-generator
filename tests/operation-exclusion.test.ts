@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
+import { PRISMA_OPERATIONS } from '../src/config/schema';
 import { TestEnvironment, ConfigGenerator, GENERATION_TIMEOUT } from './helpers';
 
 describe('Operation Exclusion System Tests', () => {
@@ -670,6 +671,86 @@ model ${name} {
           expect(written('objects/CommentUpdateInput')).toBe(false);
           expect(written('findManyComment')).toBe(crud);
           expect(written('findManyInvoice')).toBe(false);
+        } finally {
+          await testEnv.cleanup();
+        }
+      },
+      GENERATION_TIMEOUT,
+    );
+  });
+
+  describe('Models Limited to a Single Operation', () => {
+    const capitalize = (text: string) => text[0].toUpperCase() + text.slice(1);
+    // `create` stands for createOne in file and schema names, and so on
+    const fullName = (operation: string) =>
+      capitalize(operation) + (/^(create|update|upsert|delete)$/.test(operation) ? 'One' : '');
+
+    // No relations: another model would bring in more of the object schemas
+    const models = PRISMA_OPERATIONS.map((operation) => ({
+      name: `Only${fullName(operation)}`,
+      operation,
+    }));
+
+    it.each([
+      ['a file per schema', { useMultipleFiles: true }],
+      ['a single file', { useMultipleFiles: false }],
+      ['minimal mode', { useMultipleFiles: true, mode: 'minimal' }],
+    ])(
+      'should load, with the schema of that operation (%s)',
+      async (layout, config) => {
+        const testEnv = await TestEnvironment.createTestEnv(
+          `operation-single-${layout.replace(/ /g, '-')}`,
+        );
+
+        try {
+          writeFileSync(
+            join(testEnv.testDir, 'config.json'),
+            JSON.stringify({
+              ...config,
+              models: Object.fromEntries(
+                models.map(({ name, operation }) => [name, { operations: [operation] }]),
+              ),
+            }),
+          );
+          writeFileSync(
+            testEnv.schemaPath,
+            `
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+generator zod {
+  provider = "node ./lib/generator.js"
+  output   = "${testEnv.outputDir}/schemas"
+  config   = "./config.json"
+}
+${models
+  .map(
+    ({ name }) => `
+model ${name} {
+  id    Int    @id
+  title String
+}
+`,
+  )
+  .join('')}`,
+          );
+
+          await testEnv.runGeneration();
+
+          // Fails if one of them uses an object schema that was left out
+          const entry = config.useMultipleFiles ? 'index.ts' : 'schemas.ts';
+          const schemas = Object.keys(await import(join(testEnv.outputDir, 'schemas', entry)));
+          // Minimal mode never writes the schemas of these
+          const skipped = config.mode === 'minimal' ? /^(create|update|delete)Many|upsert/ : /^$/;
+          for (const { name, operation } of models) {
+            if (skipped.test(operation)) continue;
+            expect(schemas).toContain(`${name}${fullName(operation)}Schema`);
+          }
         } finally {
           await testEnv.cleanup();
         }

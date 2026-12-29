@@ -578,7 +578,7 @@ In minimal mode, entire schema types are filtered out to reduce complexity:
 - `*CreateInput` schemas (use `*UncheckedCreateInput` instead)
 - Nested relation inputs (`*CreateNestedInput`, `*UpdateNestedInput`)
 - Complex relation patterns (`*CreateWithoutInput`, `*CreateOrConnectWithoutInput`)
-- Aggregation inputs (`*AggregateInput`, etc.)
+- Aggregation inputs (`*AggregateInput`, etc.), unless the allowed operations include `aggregate`, `groupBy` or `count`
 - Select/Include helper schemas
 
 **Always allowed:**

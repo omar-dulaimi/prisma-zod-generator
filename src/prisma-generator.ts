@@ -1292,13 +1292,6 @@ function isObjectSchemaEnabled(objectSchemaName: string): boolean {
         /Args$/,
         /Include$/,
         /Select$/,
-        /OrderByWithAggregationInput$/,
-        /ScalarWhereWithAggregatesInput$/,
-        /CountAggregateInput$/,
-        /AvgAggregateInput$/,
-        /SumAggregateInput$/,
-        /MinAggregateInput$/,
-        /MaxAggregateInput$/,
         // Block regular CreateInput in favor of Unchecked variants in minimal mode
         /(?<!Unchecked)CreateInput$/,
         // Deep or relation-heavy object inputs
@@ -1371,12 +1364,17 @@ function isObjectSchemaEnabled(objectSchemaName: string): boolean {
  * Get the operations that require a specific object schema
  */
 function getRequiredOperationsForObjectSchema(objectSchemaName: string): string[] {
-  // Map object schema patterns to the operations that use them
+  // Map object schema patterns to the operations that use them. Every schema that the CRUD file of
+  // an operation imports (see Transformer.generateModelSchemas) has to list that operation.
   const operationMappings = [
     // Create operations
     {
-      patterns: [/CreateInput$/, /UncheckedCreateInput$/, /CreateManyInput$/],
-      operations: ['createOne', 'createMany'],
+      patterns: [/CreateInput$/, /UncheckedCreateInput$/],
+      operations: ['createOne', 'createMany', 'upsertOne'],
+    },
+    {
+      patterns: [/CreateManyInput$/],
+      operations: ['createOne', 'createMany', 'createManyAndReturn'],
     },
     {
       patterns: [/CreateWithout\w+Input$/, /UncheckedCreateWithout\w+Input$/],
@@ -1390,15 +1388,17 @@ function getRequiredOperationsForObjectSchema(objectSchemaName: string): string[
 
     // Update operations
     {
-      patterns: [
-        /UpdateInput$/,
-        /UncheckedUpdateInput$/,
-        /UpdateManyInput$/,
-        /UncheckedUpdateManyInput$/,
-      ],
+      patterns: [/UpdateInput$/, /UncheckedUpdateInput$/],
+      operations: ['updateOne', 'updateMany', 'upsertOne'],
+    },
+    {
+      patterns: [/UpdateManyInput$/, /UncheckedUpdateManyInput$/],
       operations: ['updateOne', 'updateMany'],
     },
-    { patterns: [/UpdateManyMutationInput$/], operations: ['updateMany'] },
+    {
+      patterns: [/UpdateManyMutationInput$/],
+      operations: ['updateMany', 'updateManyAndReturn'],
+    },
     {
       patterns: [/UpdateWithout\w+Input$/, /UncheckedUpdateWithout\w+Input$/],
       operations: ['updateOne'],
@@ -1428,15 +1428,21 @@ function getRequiredOperationsForObjectSchema(objectSchemaName: string): string[
     },
     { patterns: [/UpsertWithWhereUniqueWithout\w+Input$/], operations: ['upsertOne'] },
 
-    // Delete operations (through where clauses)
+    // Where clauses: every operation except creating
     {
       patterns: [/WhereInput$/, /WhereUniqueInput$/],
       operations: [
         'findMany',
         'findUnique',
+        'findUniqueOrThrow',
         'findFirst',
+        'findFirstOrThrow',
+        'count',
+        'aggregate',
+        'groupBy',
         'updateOne',
         'updateMany',
+        'updateManyAndReturn',
         'deleteOne',
         'deleteMany',
         'upsertOne',
@@ -1446,14 +1452,17 @@ function getRequiredOperationsForObjectSchema(objectSchemaName: string): string[
 
     // Aggregate operations
     {
+      patterns: [/CountAggregateInput$/],
+      operations: ['aggregate', 'groupBy', 'count'],
+    },
+    {
       patterns: [
-        /CountAggregateInput$/,
         /AvgAggregateInput$/,
         /MaxAggregateInput$/,
         /MinAggregateInput$/,
         /SumAggregateInput$/,
       ],
-      operations: ['aggregate'],
+      operations: ['aggregate', 'groupBy'],
     },
     {
       patterns: [/OrderByWithAggregationInput$/, /ScalarWhereWithAggregatesInput$/],
@@ -1471,7 +1480,10 @@ function getRequiredOperationsForObjectSchema(objectSchemaName: string): string[
     },
 
     // Order by inputs
-    { patterns: [/OrderByWithRelationInput$/], operations: ['findMany', 'findFirst'] },
+    {
+      patterns: [/OrderByWithRelationInput$/],
+      operations: ['findMany', 'findFirst', 'findFirstOrThrow', 'count', 'aggregate'],
+    },
     { patterns: [/OrderByRelationAggregateInput$/], operations: ['findMany', 'findFirst'] },
 
     // Filter inputs

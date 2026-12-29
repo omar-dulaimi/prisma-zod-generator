@@ -1,16 +1,8 @@
 import { DMMF } from '@prisma/generator-helper';
 import Transformer from '../transformer';
-import { isOperationEnabledForModel } from './model-helpers';
 
 const isAggregateOutputType = (name: string) =>
   /(?:Count|Avg|Sum|Min|Max)AggregateOutputType$/.test(name);
-
-export const isAggregateInputType = (name: string) =>
-  name.endsWith('CountAggregateInput') ||
-  name.endsWith('SumAggregateInput') ||
-  name.endsWith('AvgAggregateInput') ||
-  name.endsWith('MinAggregateInput') ||
-  name.endsWith('MaxAggregateInput');
 
 /**
  * Extract model name from aggregate type name
@@ -32,11 +24,8 @@ export function addMissingInputObjectTypesForAggregate(
     // Extract model name from aggregate type name
     const modelName = extractModelNameFromAggregateType(name);
 
-    // Skip if model is disabled or aggregate operation is not enabled
-    if (
-      !Transformer.isModelEnabled(modelName) ||
-      !isOperationEnabledForModel(modelName, 'aggregate')
-    ) {
+    // Types that no enabled operation needs are left out with the other object schemas
+    if (!Transformer.isModelEnabled(modelName)) {
       continue;
     }
 
@@ -66,29 +55,4 @@ export function addMissingInputObjectTypesForAggregate(
       });
     }
   }
-}
-
-// Aggregate support detection - recognizes Count, Min, Max, Sum, and Avg aggregate types
-
-/**
- * Check if aggregate operations should be generated for a model
- */
-export function shouldGenerateAggregateForModel(modelName: string): boolean {
-  return (
-    Transformer.isModelEnabled(modelName) && isOperationEnabledForModel(modelName, 'aggregate')
-  );
-}
-
-/**
- * Filter aggregate input types based on model and operation filtering
- */
-export function filterAggregateInputTypes(inputTypes: DMMF.InputType[]): DMMF.InputType[] {
-  return inputTypes.filter((inputType) => {
-    if (!isAggregateInputType(inputType.name)) {
-      return true; // Keep non-aggregate input types
-    }
-
-    const modelName = extractModelNameFromAggregateType(inputType.name);
-    return shouldGenerateAggregateForModel(modelName);
-  });
 }
