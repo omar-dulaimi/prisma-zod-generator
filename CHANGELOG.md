@@ -1,3 +1,9 @@
+## [3.3.2](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.3.1...v3.3.2) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **zod-comments:** keep regex and string arguments whole and emit bigint bounds ([#421](https://github.com/omar-dulaimi/prisma-zod-generator/issues/421)) ([8bc38f5](https://github.com/omar-dulaimi/prisma-zod-generator/commit/8bc38f51c6b0d6b58a255f39f61f2f6a0d86e68d)), closes [#420](https://github.com/omar-dulaimi/prisma-zod-generator/issues/420)
+
 ## [3.3.1](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.3.0...v3.3.1) (2026-08-21)
 
 ### 🐛 Bug Fixes

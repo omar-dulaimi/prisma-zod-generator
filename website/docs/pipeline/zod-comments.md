@@ -892,11 +892,14 @@ The generator preserves all JavaScript parameter types:
 - **Strings**: `@zod.nanoid('Custom error')` → `z.nanoid('Custom error')`
 - **Objects**: `@zod.nanoid({ abort: true })` → `z.nanoid({"abort":true})`
 - **Numbers**: `@zod.min(10)` → `z.string().min(10)`
+- **BigInt bounds**: on a `BigInt` field, both `@zod.min(0)` and `@zod.min(0n)` → `z.bigint().min(BigInt("0"))`
 - **Booleans**: `@zod.optional()` → `z.string().optional()`
 - **Arrays**: `@zod.custom([1, 2, 3])` → `z.custom([1,2,3])`
 - **RegExp**: `@zod.regex(/pattern/)` → `z.regex(/pattern/)`
 - **Function calls**: `@zod.custom(Date.now())` → `z.custom(Date.now())`
 - **Nested expressions**: `@zod.custom(new RegExp('.'))` → `z.custom(new RegExp('.'))`
+
+Brackets, commas and quotes inside a string or regex belong to that argument, so `@zod.regex(/[)]/i)` and `@zod.includes("a, b)")` need no extra escaping.
 
 ### Error Messages
 
