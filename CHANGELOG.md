@@ -1,3 +1,9 @@
+## [3.4.1](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.4.0...v3.4.1) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **pure-models:** compare BigInt and DateTime bounds by value when emitted as strings ([#423](https://github.com/omar-dulaimi/prisma-zod-generator/issues/423)) ([1d40e59](https://github.com/omar-dulaimi/prisma-zod-generator/commit/1d40e59c141a0c8d487998a77b91683dbcac3cbf))
+
 ## [3.4.0](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.3.3...v3.4.0) (2026-12-29)
 
 ### 🚀 Features
