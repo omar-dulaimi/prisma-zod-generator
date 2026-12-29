@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -51,8 +51,11 @@ model Post {
 }
 `;
 
+const off = { enabled: false };
+
 /**
- * Each case is the extra lines placed inside the `generator zod` block.
+ * Each case is a config file. Options like `pureModels` and `mode` only work there, the generator
+ * block ignores them.
  *
  * Kept to the option combinations that change the *shape* of the output — file layout,
  * which schemas exist, and which helpers have to be reachable. Options that only change
@@ -60,14 +63,15 @@ model Post {
  * strictMode, jsonSchemaCompatible, zodImportTarget) were checked by hand across the
  * same schema and all compile; they are left out to keep this suite's runtime sane.
  */
-const CASES: Array<{ name: string; options: string }> = [
-  { name: 'default', options: '' },
-  { name: 'single-file', options: '  useMultipleFiles = false' },
-  { name: 'pure-models', options: '  pureModels = true' },
-  { name: 'single-file + pure-models', options: '  useMultipleFiles = false\n  pureModels = true' },
-  { name: 'variants', options: '  variants = "pure,input,result"' },
-  { name: 'minimal mode', options: '  mode = "minimal"' },
-  { name: 'select and include', options: '  addSelectType = true\n  addIncludeType = true' },
+const CASES: Array<{ name: string; config: Record<string, unknown> }> = [
+  { name: 'default', config: {} },
+  { name: 'single-file', config: { useMultipleFiles: false } },
+  { name: 'pure-models', config: { pureModels: true } },
+  { name: 'single-file + pure-models', config: { useMultipleFiles: false, pureModels: true } },
+  { name: 'minimal mode', config: { mode: 'minimal' } },
+  // Both are on by default
+  { name: 'no variants', config: { variants: { pure: off, input: off, result: off } } },
+  { name: 'no select and include', config: { addSelectType: false, addIncludeType: false } },
 ];
 
 const roots: string[] = [];
@@ -82,13 +86,14 @@ describe('generated output compiles', () => {
    * resolve, and `test-env-*` is already gitignored. The directory name carries the pid
    * so concurrent workers cannot collide.
    */
-  function generate(label: string, options: string): string {
+  function generate(label: string, config: Record<string, unknown>): string {
     const slug = label.replace(/[^a-z0-9]+/gi, '-');
     const root = join(REPO_ROOT, `test-env-compiles-${slug}-${process.pid}`);
     roots.push(root);
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true });
 
+    writeFileSync(join(root, 'config.json'), JSON.stringify(config));
     writeFileSync(
       join(root, 'schema.prisma'),
       `datasource db {
@@ -103,7 +108,7 @@ generator client {
 generator zod {
   provider = "node ./lib/generator.js"
   output   = "./generated"
-${options}
+  config   = "./config.json"
 }
 ${SCHEMA_BODY}`,
     );
@@ -165,13 +170,32 @@ export default defineConfig({
     }
   }
 
-  for (const { name, options } of CASES) {
+  function readOutput(root: string): string {
+    const dir = join(root, 'generated');
+    return (readdirSync(dir, { recursive: true }) as string[])
+      .filter((file) => file.endsWith('.ts'))
+      .sort()
+      .map((file) => readFileSync(join(dir, file), 'utf-8'))
+      .join('\n');
+  }
+
+  const casesByOutput = new Map<string, string[]>();
+
+  for (const { name, config } of CASES) {
     it(
       name,
       () => {
-        expect(compile(generate(name, options))).toBe('');
+        const root = generate(name, config);
+        const output = readOutput(root);
+        casesByOutput.set(output, [...(casesByOutput.get(output) ?? []), name]);
+        expect(compile(root)).toBe('');
       },
       COMPILE_TIMEOUT,
     );
   }
+
+  // The generator ignores an option it doesn't know, so such a case would only repeat another one
+  it('no two cases generate the same output', () => {
+    expect([...casesByOutput.values()].filter((names) => names.length > 1)).toEqual([]);
+  });
 });
