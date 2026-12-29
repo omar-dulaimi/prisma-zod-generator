@@ -8,7 +8,7 @@ Configure how optional Prisma fields are validated using different Zod patterns.
 This recipe walks through the three behaviours from the request/response angle — pick one by the shape of payload you want to accept. For the option reference, the generated-output examples and the object-schema carve-out, see [Optional Field Behavior](../config/optional-fields.md).
 
 :::info Scope
-`optionalFieldBehavior` applies to **pure model schemas** (`generated/schemas/models/<Model>.schema.ts`) and to array-based custom variants. The `objects/` input schemas and the object-based `variants/` files use their own fixed policies and do not read this setting — see [Object Schemas: Optional vs Nullable](../config/optional-fields.md#object-schemas-optional-vs-nullable-behavior-note).
+`optionalFieldBehavior` applies to **pure model schemas** (`generated/schemas/models/<Model>.schema.ts`). The `objects/` input schemas and the `variants/` files use their own fixed policies and do not read this setting — see [Object Schemas: Optional vs Nullable](../config/optional-fields.md#object-schemas-optional-vs-nullable-behavior-note).
 
 Every example below therefore assumes pure models are being emitted, which is set in the JSON config (`"pureModels": true`) — there is no generator-block flag for it.
 :::

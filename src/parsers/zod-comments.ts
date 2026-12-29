@@ -2574,7 +2574,7 @@ function convertObjectToZodSchema(obj: any): string {
 /**
  * Infer Zod type from a JavaScript value
  */
-function inferZodTypeFromValue(value: any): string {
+export function inferZodTypeFromValue(value: any): string {
   if (typeof value === 'string') {
     return `z.string()`;
   } else if (typeof value === 'number') {
