@@ -150,3 +150,13 @@ export function isOperationEnabledForModel(modelName: string, operation: string)
 
   return enabledOperations.includes(operation);
 }
+
+/**
+ * Whether `findMany<Model>.schema.ts` will be written, for object schemas to import
+ */
+export function isFindManySchemaEmitted(modelName: string): boolean {
+  return (
+    Transformer.getGeneratorConfig()?.emit?.crud !== false &&
+    Transformer.isOperationEnabled(modelName, 'findMany')
+  );
+}

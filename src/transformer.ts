@@ -7,7 +7,7 @@ import { findModelByName, isMongodbRawOp } from './helpers';
 import { generateDecimalInputSchema, isDecimalJsAvailable } from './helpers/decimal-helpers';
 import {
   checkModelHasEnabledModelRelation,
-  isOperationEnabledForModel,
+  isFindManySchemaEmitted,
 } from './helpers/model-helpers';
 import { processModelsWithZodIntegration, type EnhancedModelInfo } from './helpers/zod-integration';
 import type { CustomImport } from './parsers/zod-comments';
@@ -5495,7 +5495,7 @@ ${helperCode}
     if (config?.mode === 'minimal') return null;
     if (!Transformer.isGenerateSelect && !Transformer.isGenerateInclude) return null;
     if (!Transformer.isModelEnabled(field.type)) return null;
-    if (field.isList && isOperationEnabledForModel(field.type, 'findMany')) {
+    if (field.isList && isFindManySchemaEmitted(field.type)) {
       return { kind: 'query', modelName: field.type };
     }
     return { kind: 'args', typeName: `${field.type}Args` };

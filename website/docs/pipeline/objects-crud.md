@@ -11,9 +11,9 @@ Steps:
 4. Missing input object types added (legacy support) before filtering.
 5. Object schemas generated if `emit.objects` and not pure-only heuristics; each object pre-filtered with `filterFields`.
 6. CRUD operation schemas assembled (model args, aggregate support) if `emit.crud`.
-7. Objects index synthesized (for integration consistency).
+7. Objects index synthesized whenever object schemas are, with or without `emit.crud`, so the root index re-exports them.
 
-`isObjectSchemaEnabled` checks model enablement + required operations + minimal mode pruning heuristics.
+`isObjectSchemaEnabled` checks model enablement + required operations + minimal mode pruning heuristics. An object schema that another one imports is written even when its own model's `operations` would leave it out; otherwise the importing file could not load.
 
 Aggregate result schemas produced via `generateResultSchemas` (if results not forcibly disabled).
 
