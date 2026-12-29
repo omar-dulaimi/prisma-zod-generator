@@ -1926,7 +1926,7 @@ export class PrismaTypeMapper {
         comment: field.documentation,
         isOptional: !field.isRequired,
         isList: field.isList,
-        bigIntAsNumber: field.type === 'BigInt' && !result.zodSchema.startsWith('z.bigint('),
+        baseSchema: result.zodSchema,
       };
 
       // Extract field comments

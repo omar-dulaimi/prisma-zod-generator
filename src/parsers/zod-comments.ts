@@ -20,10 +20,10 @@ export interface FieldCommentContext {
   isOptional: boolean;
   isList: boolean;
   /**
-   * The field is a BigInt that is not emitted as `z.bigint()`: `jsonSchemaCompatible` makes it a
-   * number or a string, whose bounds are numbers.
+   * The schema the rules are added to, if it may not be the type's own one: `jsonSchemaCompatible`
+   * and `dateTimeStrategy` emit a BigInt or DateTime as something else.
    */
-  bigIntAsNumber?: boolean;
+  baseSchema?: string;
 }
 
 /**
@@ -1489,18 +1489,86 @@ function metaParamsToDescribeCall(parameters: unknown[]): string | null {
   return typeof description === 'string' ? `.describe(${JSON.stringify(description)})` : null;
 }
 
+/** The rules that compare a value, with the bound of those that have it in their name */
+const COMPARISONS: Record<string, { operator: string; bound?: bigint }> = {
+  min: { operator: '>=' },
+  gte: { operator: '>=' },
+  gt: { operator: '>' },
+  max: { operator: '<=' },
+  lte: { operator: '<=' },
+  lt: { operator: '<' },
+  positive: { operator: '>', bound: BigInt(0) },
+  nonnegative: { operator: '>=', bound: BigInt(0) },
+  negative: { operator: '<', bound: BigInt(0) },
+  nonpositive: { operator: '<=', bound: BigInt(0) },
+};
+
+/** The JavaScript type that the arguments of a BigInt field's rules need to have */
+function bigIntArgumentType({ isList, baseSchema }: FieldCommentContext) {
+  // The length of a list is a number, whatever it holds
+  if (isList || baseSchema?.startsWith('z.number(')) return 'number';
+  return baseSchema?.startsWith('z.string(') ? 'string' : 'bigint';
+}
+
+/** A bigint that was written out as `BigInt("5")`, or the argument as it is */
+function readBigInt(parameter: unknown): unknown {
+  const written =
+    isJsExpression(parameter) && /^BigInt\((["']?)(-?\d+)n?\1\)$/.exec(parameter.__js_expression__);
+  return written ? BigInt(written[2]) : parameter;
+}
+
+/** Arguments in the type their method takes, which only differs for a BigInt */
+function toMethodArguments(parameters: unknown[], context: FieldCommentContext): unknown[] {
+  const type = bigIntArgumentType(context);
+  if (context.fieldType !== 'BigInt' || type === 'bigint') return parameters;
+
+  return parameters.map(readBigInt).map((parameter) => {
+    if (typeof parameter !== 'bigint') return parameter;
+    return type === 'number' ? Number(parameter) : String(parameter);
+  });
+}
+
+/**
+ * A comparison for a BigInt or DateTime that is not emitted as one, or null if the rule can be
+ * used as it is. A string's own `.min()` is about its length, and a transformed one has none.
+ */
+function compareByValue(
+  { method, parameters }: ParsedZodAnnotation,
+  context: FieldCommentContext,
+): string | null {
+  const comparison = COMPARISONS[method];
+  if (!comparison || context.isList) return null;
+
+  const { fieldType, baseSchema } = context;
+  const { operator, bound = readBigInt(parameters[0]) } = comparison;
+  const message = parameters[comparison.bound === undefined ? 1 : 0];
+  const isLowerBound = operator.startsWith('>');
+  const refine = (value: string, defaultMessage: string) =>
+    `.refine((v) => ${value} ${operator} ${formatSingleParameter(bound)}, ${formatSingleParameter(message ?? defaultMessage)})`;
+
+  if (fieldType === 'BigInt' && bigIntArgumentType(context) === 'string') {
+    const limit = typeof bound === 'bigint' ? bound : formatSingleParameter(bound);
+    return refine(
+      // Anything but digits has been reported by the base schema, and would make BigInt() throw
+      '!/^-?\\d+$/.test(v) || BigInt(v)',
+      `Too ${isLowerBound ? 'small' : 'big'}: expected bigint to be ${operator}${limit}`,
+    );
+  }
+
+  if (fieldType === 'DateTime' && baseSchema && !/^z\.(coerce\.)?date\(/.test(baseSchema)) {
+    return refine('new Date(v)', `Date is too ${isLowerBound ? 'early' : 'late'}`);
+  }
+
+  return null;
+}
+
 function mapAnnotationToZodMethod(
   annotation: ParsedZodAnnotation,
   context: FieldCommentContext,
   zodVersion: 'auto' | 'v3' | 'v4' = 'auto',
 ): MethodMappingResult {
   const { method } = annotation;
-  // Only z.bigint() takes bigints. The length of a list is a number, and so is the bound of a
-  // BigInt that is emitted as something else.
-  const parameters =
-    context.isList || context.bigIntAsNumber
-      ? annotation.parameters.map((param) => (typeof param === 'bigint' ? Number(param) : param))
-      : annotation.parameters;
+  const parameters = toMethodArguments(annotation.parameters, context);
 
   // Schema metadata (issues #225/#371). describe exists on v3 and v4; meta is
   // v4-only and downgrades to .describe(description) on v3.
@@ -1581,7 +1649,7 @@ function mapAnnotationToZodMethod(
       context.fieldType === 'Int'
         ? 'z.coerce.number().int()' // preserves the .int() an uncoerced Int field gets
         : context.fieldType === 'BigInt'
-          ? 'z.coerce.bigint()'
+          ? (context.baseSchema ?? 'z.bigint()').replace(/^z\.(?!coerce\.)/, 'z.coerce.')
           : context.fieldType === 'Boolean'
             ? `z.${booleanCoercionExpr(zodVersion)}`
             : 'z.coerce.number()'; // Float
@@ -1719,6 +1787,11 @@ function mapAnnotationToZodMethod(
       methodCall: '', // Will result in base z.string() only
       requiredImport: methodConfig.requiresImport,
     };
+  }
+
+  const comparison = compareByValue(annotation, context);
+  if (comparison) {
+    return { methodCall: comparison };
   }
 
   // Generate the method call for regular chaining methods
@@ -1994,13 +2067,13 @@ function getValidationMethodConfig(
     {
       methodName: 'min',
       zodMethod: 'min',
-      parameterCount: 1,
+      parameterCount: 'variable',
       fieldTypeCompatibility: ['DateTime'],
     },
     {
       methodName: 'max',
       zodMethod: 'max',
-      parameterCount: 1,
+      parameterCount: 'variable',
       fieldTypeCompatibility: ['DateTime'],
     },
 
