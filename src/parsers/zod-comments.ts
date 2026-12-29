@@ -6,6 +6,7 @@
  */
 
 import { DMMF } from '@prisma/generator-helper';
+import { booleanCoercionExpr, resolveZodVersion } from '../utils/coercion';
 import { logger } from '../utils/logger';
 
 /**
@@ -1465,47 +1466,6 @@ interface MethodMappingResult {
 }
 
 /**
- * Resolve the target Zod version for syntax generation
- *
- * @param zodVersion - Version specification ('auto', 'v3', or 'v4')
- * @returns Resolved version ('v3' or 'v4')
- */
-function resolveZodVersion(zodVersion: 'auto' | 'v3' | 'v4'): 'v3' | 'v4' {
-  if (zodVersion === 'v3' || zodVersion === 'v4') {
-    return zodVersion;
-  }
-
-  // Auto-detect Zod version
-  try {
-    // Try to detect Zod version by loading zod package.json
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const zodPackage = require('zod/package.json');
-    const version = zodPackage.version;
-
-    if (version) {
-      const majorVersion = parseInt(version.split('.')[0], 10);
-      return majorVersion >= 4 ? 'v4' : 'v3';
-    }
-  } catch {
-    // If we can't load zod package.json, try alternative detection
-    try {
-      // Try to detect by checking if z.email() method exists as standalone
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const zod = require('zod');
-      if (typeof zod.z?.email === 'function') {
-        return 'v4';
-      }
-    } catch {
-      // Ignore inner detection errors
-    }
-  }
-
-  // Fallback to v3 if detection fails
-  logger.warn('Failed to detect Zod version, defaulting to v3 syntax');
-  return 'v3';
-}
-
-/**
  * Map a single annotation to a Zod method call
  *
  * @param annotation - Parsed annotation
@@ -1623,7 +1583,7 @@ function mapAnnotationToZodMethod(
         : context.fieldType === 'BigInt'
           ? 'z.coerce.bigint()'
           : context.fieldType === 'Boolean'
-            ? 'z.coerce.boolean()'
+            ? `z.${booleanCoercionExpr(zodVersion)}`
             : 'z.coerce.number()'; // Float
     return { methodCall: coerceExpr };
   }
@@ -2418,12 +2378,25 @@ export function generateCompleteZodSchema(
   };
 }
 
+/** Settings that change a field's base type */
+export interface BaseZodTypeOptions {
+  /** Convert strings for Int, Float, BigInt and Boolean, plus Decimal in 'number' mode */
+  inputCoercion?: boolean;
+
+  /** The configured decimalMode. Only 'number' converts, as a number can't hold every Decimal */
+  decimalMode?: 'number' | 'string' | 'decimal';
+
+  /** Zod version target for version-specific handling */
+  zodVersion?: 'auto' | 'v3' | 'v4';
+}
+
 /**
  * Field-aware base type resolver to correctly handle enums vs relations.
  */
 export function getBaseZodTypeForField(
   field: import('@prisma/generator-helper').DMMF.Field,
   isOptionalOverride?: boolean,
+  { inputCoercion, decimalMode, zodVersion = 'auto' }: BaseZodTypeOptions = {},
 ): string {
   const isOptional =
     typeof isOptionalOverride === 'boolean' ? isOptionalOverride : !field.isRequired;
@@ -2434,22 +2407,22 @@ export function getBaseZodTypeForField(
       baseType = 'z.string()';
       break;
     case 'Int':
-      baseType = 'z.number().int()';
+      baseType = inputCoercion ? 'z.coerce.number().int()' : 'z.number().int()';
       break;
     case 'Float':
-      baseType = 'z.number()';
+      baseType = inputCoercion ? 'z.coerce.number()' : 'z.number()';
       break;
     case 'Boolean':
-      baseType = 'z.boolean()';
+      baseType = inputCoercion ? `z.${booleanCoercionExpr(zodVersion)}` : 'z.boolean()';
       break;
     case 'DateTime':
       baseType = 'z.date()';
       break;
     case 'BigInt':
-      baseType = 'z.bigint()';
+      baseType = inputCoercion ? 'z.coerce.bigint()' : 'z.bigint()';
       break;
     case 'Decimal':
-      baseType = 'z.number()';
+      baseType = inputCoercion && decimalMode === 'number' ? 'z.coerce.number()' : 'z.number()';
       break;
     case 'Json':
       baseType = 'z.unknown()';

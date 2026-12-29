@@ -258,6 +258,12 @@ export const ConfigurationSchema: JSONSchema7 = {
       description:
         'When true and dateTimeStrategy is unset, use coerce for input schemas and date for pure/result schemas (split strategy)',
     },
+    inputCoercion: {
+      type: 'boolean',
+      default: false,
+      description:
+        "When true, input schemas and the input variant convert numeric strings for Int, Float and BigInt fields (and Decimal with decimalMode 'number'), and accept 'true' and 'false' for Boolean fields. Pure models, the pure and result variants and result schemas stay strict. Useful for HTTP query parameters and form data, where every value arrives as a string.",
+    },
     jsonSchemaCompatible: {
       type: 'boolean',
       default: false,

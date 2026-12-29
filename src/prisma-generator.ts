@@ -40,6 +40,7 @@ import type { CustomImport } from './parsers/zod-comments';
 import type { SchemaEnumWithValues } from './types';
 import { ResolvedSafetyConfig } from './types/safety';
 import { logger } from './utils/logger';
+import { booleanCoercionExpr } from './utils/coercion';
 import { addFileToManifest, safeCleanupOutput, saveManifest } from './utils/safeOutputManagement';
 import {
   mergeSafetyConfigs,
@@ -2491,6 +2492,8 @@ async function generateVariantSchemaContent(
     validateTypeCompatibility: true,
     collectDetailedErrors: true,
     zodVersion: config?.zodImportTarget || 'auto',
+    inputCoercion: config?.inputCoercion === true && variantName === 'input',
+    decimalMode: config?.decimalMode,
   });
   const enhancedModel = enhancedModels[0];
 
@@ -2665,13 +2668,17 @@ function getZodTypeForField(field: DMMF.Field, variantName?: string): string {
       baseType = 'string()';
       break;
     case 'Int':
-      baseType = 'number().int()';
+      baseType =
+        cfg?.inputCoercion && variantName === 'input' ? 'coerce.number().int()' : 'number().int()';
       break;
     case 'Float':
-      baseType = 'number()';
+      baseType = cfg?.inputCoercion && variantName === 'input' ? 'coerce.number()' : 'number()';
       break;
     case 'Boolean':
-      baseType = 'boolean()';
+      baseType =
+        cfg?.inputCoercion && variantName === 'input'
+          ? booleanCoercionExpr((cfg?.zodImportTarget ?? 'auto') as 'auto' | 'v3' | 'v4')
+          : 'boolean()';
       break;
     case 'DateTime':
       if (cfg?.jsonSchemaCompatible) {
@@ -2724,7 +2731,7 @@ function getZodTypeForField(field: DMMF.Field, variantName?: string): string {
           baseType = 'number().int()'; // Note: May lose precision for very large numbers
         }
       } else {
-        baseType = 'bigint()';
+        baseType = cfg?.inputCoercion && variantName === 'input' ? 'coerce.bigint()' : 'bigint()';
       }
       break;
     case 'Decimal':
@@ -2738,7 +2745,12 @@ function getZodTypeForField(field: DMMF.Field, variantName?: string): string {
       } else if (cfg?.decimalMode === 'string') {
         baseType = 'string()';
       } else {
-        baseType = 'number()'; // Default to number for backward compatibility
+        // Default to number for backward compatibility. It only coerces in 'number' mode:
+        // otherwise a large Decimal sent as a string would be rounded without notice.
+        baseType =
+          cfg?.inputCoercion && variantName === 'input' && cfg.decimalMode === 'number'
+            ? 'coerce.number()'
+            : 'number()';
       }
       break;
     default:

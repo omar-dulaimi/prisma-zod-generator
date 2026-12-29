@@ -25,6 +25,7 @@ import {
   EMPTY_TYPED_FIELD_UPDATE_OPERATIONS_PLAN,
   type TypedFieldUpdateOperationsPlan,
 } from './generators/typed-field-update-operations';
+import { booleanCoercionExpr, takeSkipFields } from './utils/coercion';
 import { logger } from './utils/logger';
 import {
   applyPattern,
@@ -147,7 +148,17 @@ export default class Transformer {
       validateTypeCompatibility: true,
       collectDetailedErrors: true,
       zodVersion: zodVersion,
+      inputCoercion: generatorConfig?.inputCoercion === true,
+      decimalMode: generatorConfig?.decimalMode,
     });
+  }
+
+  /** `z.boolean()`, or the form that also accepts 'true' and 'false' with inputCoercion on */
+  private static inputBooleanSchema(): string {
+    const config = Transformer.getGeneratorConfig();
+    return config?.inputCoercion
+      ? `z.${booleanCoercionExpr(config.zodImportTarget ?? 'auto')}`
+      : 'z.boolean()';
   }
 
   static setOutputPath(outPath: string) {
@@ -2058,20 +2069,23 @@ export default class Transformer {
         );
       } else if (inputType.type === 'Boolean') {
         const customSchema = this.getCustomSchemaForField(field.name);
-        const baseSchema = customSchema || 'z.boolean()';
+        const baseSchema = customSchema || Transformer.inputBooleanSchema();
         result.push(this.wrapWithZodValidators(baseSchema, field, inputType, !!customSchema));
       } else if (inputType.type === 'Int') {
+        const cfg = Transformer.getGeneratorConfig();
         const typedJson = this.typedJsonForField(field, inputType);
         const customSchema = this.getCustomSchemaForField(field.name);
-        const baseSchema =
-          typedJsonBase(typedJson, inputType) || customSchema || 'z.number().int()';
+        const intSchema = cfg?.inputCoercion ? 'z.coerce.number().int()' : 'z.number().int()';
+        const baseSchema = typedJsonBase(typedJson, inputType) || customSchema || intSchema;
         result.push(
           this.wrapWithZodValidators(baseSchema, field, inputType, !!customSchema || !!typedJson),
         );
       } else if (inputType.type === 'Float') {
+        const cfg = Transformer.getGeneratorConfig();
         const typedJson = this.typedJsonForField(field, inputType);
         const customSchema = this.getCustomSchemaForField(field.name);
-        const baseSchema = typedJsonBase(typedJson, inputType) || customSchema || 'z.number()';
+        const floatSchema = cfg?.inputCoercion ? 'z.coerce.number()' : 'z.number()';
+        const baseSchema = typedJsonBase(typedJson, inputType) || customSchema || floatSchema;
         result.push(
           this.wrapWithZodValidators(baseSchema, field, inputType, !!customSchema || !!typedJson),
         );
@@ -2088,14 +2102,15 @@ export default class Transformer {
         } else if (mode === 'string') {
           decimalExpr = 'z.string()';
         } else {
-          decimalExpr = 'z.number()';
+          decimalExpr = cfg?.inputCoercion ? 'z.coerce.number()' : 'z.number()';
         }
 
         const customSchema = this.getCustomSchemaForField(field.name);
         const baseSchema = customSchema || decimalExpr;
         result.push(this.wrapWithZodValidators(baseSchema, field, inputType, !!customSchema));
       } else if (inputType.type === 'BigInt') {
-        let bigintExpr = 'z.bigint()';
+        const cfg = Transformer.getGeneratorConfig();
+        let bigintExpr = cfg?.inputCoercion ? 'z.coerce.bigint()' : 'z.bigint()';
 
         // JSON Schema compatibility mode overrides normal behavior
         if (Transformer.isJsonSchemaModeEnabled()) {
@@ -2267,6 +2282,7 @@ export default class Transformer {
     // - Keep relation fields as optional only (no nullable)
     // - For non-relation fields that are optional, append .optional().nullable()
     // - For required-but-nullable fields, append .nullable()
+    // `set` is not listed: Prisma only marks it nullable to clear a scalar, `{ name: { set: null } }`
     const isRelationArg =
       Transformer.isRelationFieldArg(field) ||
       [
@@ -2277,7 +2293,6 @@ export default class Transformer {
         'delete',
         'update',
         'upsert',
-        'set',
         'updateMany',
         'deleteMany',
         'createMany',
@@ -3967,7 +3982,7 @@ ${helperCode}
               : `include: ${includeFieldRef1},`
             : '';
           const schemaFields =
-            `${selectField} ${includeField} ${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), take: z.number().optional(), skip: z.number().optional(), distinct: z.union([${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema, ${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema.array()]).optional()`
+            `${selectField} ${includeField} ${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), ${takeSkipFields(Transformer.getGeneratorConfig()?.inputCoercion === true)}, distinct: z.union([${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema, ${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema.array()]).optional()`
               .trim()
               .replace(/,\s*,/g, ',');
 
@@ -4046,7 +4061,7 @@ ${helperCode}
               : `include: ${includeFieldRef2},`
             : '';
           const schemaFields =
-            `${selectField} ${includeField} ${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), take: z.number().optional(), skip: z.number().optional(), distinct: z.union([${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema, ${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema.array()]).optional()`
+            `${selectField} ${includeField} ${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), ${takeSkipFields(Transformer.getGeneratorConfig()?.inputCoercion === true)}, distinct: z.union([${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema, ${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema.array()]).optional()`
               .trim()
               .replace(/,\s*,/g, ',');
 
@@ -4129,7 +4144,7 @@ ${helperCode}
               : `include: ${includeFieldRef3},`
             : '';
           const schemaFields =
-            `${selectField} ${includeField} ${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), take: z.number().optional(), skip: z.number().optional(), distinct: z.union([${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema, ${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema.array()]).optional()`
+            `${selectField} ${includeField} ${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), ${takeSkipFields(Transformer.getGeneratorConfig()?.inputCoercion === true)}, distinct: z.union([${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema, ${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema.array()]).optional()`
               .trim()
               .replace(/,\s*,/g, ',');
 
@@ -4185,7 +4200,7 @@ ${helperCode}
             Transformer.getStrictModeResolver()?.getOperationStrictModeSuffix(modelName, 'count') ||
             '';
           const countSchemaObject = this.composeObjectDefinition(
-            `${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), take: z.number().optional(), skip: z.number().optional(), select: z.union([ z.literal(true), ${Transformer.getObjectSchemaName(`${this.getAggregateInputName(modelName, 'CountAggregateInput')}`)} ]).optional()`,
+            `${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), ${takeSkipFields(Transformer.getGeneratorConfig()?.inputCoercion === true)}, select: z.union([ z.literal(true), ${Transformer.getObjectSchemaName(`${this.getAggregateInputName(modelName, 'CountAggregateInput')}`)} ]).optional()`,
             strictModeSuffix,
           );
 
@@ -4267,7 +4282,7 @@ ${helperCode}
             const schemaObjectDefinition = this.composeObjectDefinition(
               `data: z.union([ ${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}, z.array(${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}) ]), ${
                 Transformer.provider === 'postgresql' || Transformer.provider === 'cockroachdb'
-                  ? 'skipDuplicates: z.boolean().optional()'
+                  ? `skipDuplicates: ${Transformer.inputBooleanSchema()}.optional()`
                   : ''
               }`,
               strictModeSuffix,
@@ -4306,7 +4321,7 @@ ${helperCode}
             const schemaObjectDefinition = this.composeObjectDefinition(
               `${selectZodSchemaLine} data: z.union([ ${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}, z.array(${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}) ]), ${
                 Transformer.provider === 'postgresql' || Transformer.provider === 'cockroachdb'
-                  ? 'skipDuplicates: z.boolean().optional()'
+                  ? `skipDuplicates: ${Transformer.inputBooleanSchema()}.optional()`
                   : ''
               }`,
               strictModeSuffix,
@@ -4692,7 +4707,7 @@ ${helperCode}
               'aggregate',
             ) || '';
           const aggregateSchemaObject = this.composeObjectDefinition(
-            `${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), take: z.number().optional(), skip: z.number().optional(), ${aggregateOperations.join(
+            `${orderByZodSchemaLine} where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional(), cursor: ${Transformer.getObjectSchemaName(`${modelName}WhereUniqueInput`)}.optional(), ${takeSkipFields(Transformer.getGeneratorConfig()?.inputCoercion === true)}, ${aggregateOperations.join(
               ', ',
             )}`,
             strictModeSuffix,
@@ -4751,8 +4766,9 @@ ${helperCode}
             `where: ${Transformer.getObjectSchemaName(`${modelName}WhereInput`)}.optional()`,
             `orderBy: z.union([${Transformer.getObjectSchemaName(`${modelName}OrderByWithAggregationInput`)}, ${Transformer.getObjectSchemaName(`${modelName}OrderByWithAggregationInput`)}.array()]).optional()`,
             `having: ${Transformer.getObjectSchemaName(`${modelName}ScalarWhereWithAggregatesInput`)}.optional()`,
-            'take: z.number().optional()',
-            'skip: z.number().optional()',
+            ...takeSkipFields(Transformer.getGeneratorConfig()?.inputCoercion === true)
+              .split(',')
+              .map((f) => f.trim()),
             `by: z.array(${this.getPascalCaseModelName(modelName)}ScalarFieldEnumSchema)`,
             `_count: z.union([ z.literal(true), ${Transformer.getObjectSchemaName(`${this.getAggregateInputName(modelName, 'CountAggregateInput')}`)} ]).optional()`,
             `_min: ${Transformer.getObjectSchemaName(`${this.getAggregateInputName(modelName, 'MinAggregateInput')}`)}.optional()`,
@@ -5674,6 +5690,7 @@ ${helperCode}
 
     // Generate field definitions for the select schema
     const selectFields: string[] = [];
+    const booleanSchema = Transformer.inputBooleanSchema();
 
     for (const field of fields) {
       const { name: fieldName } = field;
@@ -5687,11 +5704,11 @@ ${helperCode}
             ? this.resolveModelQuerySchemaName(relationTarget.modelName, 'findMany')
             : Transformer.getObjectSchemaName(relationTarget.typeName);
         selectFields.push(
-          `    ${fieldName}: z.union([z.boolean(), z.lazy(() => ${reference})]).optional()`,
+          `    ${fieldName}: z.union([${booleanSchema}, z.lazy(() => ${reference})]).optional()`,
         );
       } else {
         // Scalar field (or relation without a generated nested-args schema): boolean only
-        selectFields.push(`    ${fieldName}: z.boolean().optional()`);
+        selectFields.push(`    ${fieldName}: ${booleanSchema}.optional()`);
       }
     }
 
@@ -5701,8 +5718,8 @@ ${helperCode}
       const countArgsReference = this.resolveInlineSelectCountArgsReference(model);
       selectFields.push(
         countArgsReference
-          ? `    _count: z.union([z.boolean(), z.lazy(() => ${countArgsReference})]).optional()`
-          : `    _count: z.boolean().optional()`,
+          ? `    _count: z.union([${booleanSchema}, z.lazy(() => ${countArgsReference})]).optional()`
+          : `    _count: ${booleanSchema}.optional()`,
       );
     }
 

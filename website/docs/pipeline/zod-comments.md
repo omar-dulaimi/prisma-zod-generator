@@ -294,11 +294,17 @@ export const NumberValidationCreateInputSchema = z.object({
 ### Type Coercion
 
 `@zod.coerce()` on an `Int`, `Float`, `BigInt` or `Boolean` field switches its base
-type to Zod's coercing constructor (`z.coerce.number()`, `z.coerce.bigint()`,
-`z.coerce.boolean()`), so a value arriving as a string — a raw HTML form field, a
+type to a coercing schema, so a value arriving as a string — a raw HTML form field, a
 query-string parameter — is converted before validation instead of rejected. Chain
-the rest of the validators after it as usual; `DateTime` fields already have this
-through the generator-level [`dateTimeStrategy: 'coerce'`](../reference/config-options.md)
+the rest of the validators after it as usual. `Int`, `Float` and `BigInt` use Zod's
+coercing constructors (`z.coerce.number()`, `z.coerce.bigint()`), while `Boolean`
+does **not** use `z.coerce.boolean()` (which applies JavaScript's `Boolean(x)` — it
+would turn `'false'` into `true` and flatten nested objects). Instead it accepts exactly
+the strings `'true'` and `'false'` alongside real booleans, through `z.stringbool()` on
+Zod 4 or a `z.preprocess` on Zod 3. To coerce every input field instead of annotating
+them one by one, set the generator-level [`inputCoercion`](../config/input-coercion.md)
+option. `DateTime` fields already have this behavior through the
+generator-level [`dateTimeStrategy: 'coerce'`](../reference/config-options.md)
 option instead of a per-field annotation.
 
 ```prisma
@@ -318,7 +324,11 @@ Generated schema:
 export const CoerceExampleCreateInputSchema = z.object({
   count: z.coerce.number().int().min(1),
   ratio: z.coerce.number(),
-  agree: z.coerce.boolean(),
+  // Zod 4
+  agree: z.union([
+    z.boolean(),
+    z.stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive' }),
+  ]),
 });
 ```
 
