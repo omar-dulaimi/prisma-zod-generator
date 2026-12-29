@@ -9,7 +9,7 @@ This guide highlights actions needed when upgrading between notable versions.
 
 | Requirement | Supported |
 | --- | --- |
-| Prisma | `^7.0.0` (2.x) — use `prisma-zod-generator@1.32.1` for Prisma 6 |
+| Prisma | `^7.0.0` (2.x and 3.x) — use `prisma-zod-generator@1.32.1` for Prisma 6, or [the Prisma 7 CLI next to Prisma 8](./reference/troubleshooting.md#prisma-generate-is-a-prisma-7-command) |
 | Node.js | `>= 20.19.0` |
 | Zod | `>= 3.25.0 < 5` (Zod 4 recommended) |
 
