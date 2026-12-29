@@ -149,7 +149,16 @@ export default class Transformer {
       collectDetailedErrors: true,
       zodVersion: zodVersion,
       inputCoercion: generatorConfig?.inputCoercion === true,
+      decimalMode: generatorConfig?.decimalMode,
     });
+  }
+
+  /** `z.boolean()`, or the form that also accepts 'true' and 'false' with inputCoercion on */
+  private static inputBooleanSchema(): string {
+    const config = Transformer.getGeneratorConfig();
+    return config?.inputCoercion
+      ? `z.${booleanCoercionExpr(config.zodImportTarget ?? 'auto')}`
+      : 'z.boolean()';
   }
 
   static setOutputPath(outPath: string) {
@@ -2059,13 +2068,8 @@ export default class Transformer {
           ),
         );
       } else if (inputType.type === 'Boolean') {
-        const cfg = Transformer.getGeneratorConfig();
         const customSchema = this.getCustomSchemaForField(field.name);
-        const baseSchema =
-          customSchema ||
-          (cfg?.inputCoercion
-            ? `z.${booleanCoercionExpr((cfg?.zodImportTarget ?? 'auto') as 'auto' | 'v3' | 'v4')}`
-            : 'z.boolean()');
+        const baseSchema = customSchema || Transformer.inputBooleanSchema();
         result.push(this.wrapWithZodValidators(baseSchema, field, inputType, !!customSchema));
       } else if (inputType.type === 'Int') {
         const cfg = Transformer.getGeneratorConfig();
@@ -2278,6 +2282,7 @@ export default class Transformer {
     // - Keep relation fields as optional only (no nullable)
     // - For non-relation fields that are optional, append .optional().nullable()
     // - For required-but-nullable fields, append .nullable()
+    // `set` is not listed: Prisma only marks it nullable to clear a scalar, `{ name: { set: null } }`
     const isRelationArg =
       Transformer.isRelationFieldArg(field) ||
       [
@@ -2288,7 +2293,6 @@ export default class Transformer {
         'delete',
         'update',
         'upsert',
-        'set',
         'updateMany',
         'deleteMany',
         'createMany',
@@ -4278,7 +4282,7 @@ ${helperCode}
             const schemaObjectDefinition = this.composeObjectDefinition(
               `data: z.union([ ${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}, z.array(${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}) ]), ${
                 Transformer.provider === 'postgresql' || Transformer.provider === 'cockroachdb'
-                  ? 'skipDuplicates: z.boolean().optional()'
+                  ? `skipDuplicates: ${Transformer.inputBooleanSchema()}.optional()`
                   : ''
               }`,
               strictModeSuffix,
@@ -4317,7 +4321,7 @@ ${helperCode}
             const schemaObjectDefinition = this.composeObjectDefinition(
               `${selectZodSchemaLine} data: z.union([ ${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}, z.array(${Transformer.getObjectSchemaName(`${modelName}CreateManyInput`)}) ]), ${
                 Transformer.provider === 'postgresql' || Transformer.provider === 'cockroachdb'
-                  ? 'skipDuplicates: z.boolean().optional()'
+                  ? `skipDuplicates: ${Transformer.inputBooleanSchema()}.optional()`
                   : ''
               }`,
               strictModeSuffix,
@@ -5686,6 +5690,7 @@ ${helperCode}
 
     // Generate field definitions for the select schema
     const selectFields: string[] = [];
+    const booleanSchema = Transformer.inputBooleanSchema();
 
     for (const field of fields) {
       const { name: fieldName } = field;
@@ -5699,11 +5704,11 @@ ${helperCode}
             ? this.resolveModelQuerySchemaName(relationTarget.modelName, 'findMany')
             : Transformer.getObjectSchemaName(relationTarget.typeName);
         selectFields.push(
-          `    ${fieldName}: z.union([z.boolean(), z.lazy(() => ${reference})]).optional()`,
+          `    ${fieldName}: z.union([${booleanSchema}, z.lazy(() => ${reference})]).optional()`,
         );
       } else {
         // Scalar field (or relation without a generated nested-args schema): boolean only
-        selectFields.push(`    ${fieldName}: z.boolean().optional()`);
+        selectFields.push(`    ${fieldName}: ${booleanSchema}.optional()`);
       }
     }
 
@@ -5713,8 +5718,8 @@ ${helperCode}
       const countArgsReference = this.resolveInlineSelectCountArgsReference(model);
       selectFields.push(
         countArgsReference
-          ? `    _count: z.union([z.boolean(), z.lazy(() => ${countArgsReference})]).optional()`
-          : `    _count: z.boolean().optional()`,
+          ? `    _count: z.union([${booleanSchema}, z.lazy(() => ${countArgsReference})]).optional()`
+          : `    _count: ${booleanSchema}.optional()`,
       );
     }
 

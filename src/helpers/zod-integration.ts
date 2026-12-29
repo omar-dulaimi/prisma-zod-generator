@@ -17,6 +17,7 @@ import {
   extractModelCustomImports,
   extractFieldCustomImports,
   CustomImport,
+  type BaseZodTypeOptions,
 } from '../parsers/zod-comments';
 
 /**
@@ -76,9 +77,7 @@ export function processModelsWithZodIntegration(
       // Create fallback model info
       enhancedModels.push({
         model,
-        enhancedFields: model.fields.map((field) =>
-          createFallbackFieldInfo(field, options.inputCoercion),
-        ),
+        enhancedFields: model.fields.map((field) => createFallbackFieldInfo(field, options)),
         allZodImports: new Set(),
         hasAnyZodAnnotations: false,
         zodProcessingErrors: [
@@ -96,7 +95,7 @@ export function processModelsWithZodIntegration(
 /**
  * Options for Zod integration processing
  */
-export interface ZodIntegrationOptions {
+export interface ZodIntegrationOptions extends BaseZodTypeOptions {
   /** Whether to enable @zod annotation processing (default: true) */
   enableZodAnnotations?: boolean;
 
@@ -111,12 +110,6 @@ export interface ZodIntegrationOptions {
 
   /** Custom base types for specific field types */
   customBaseTypes?: Record<string, string>;
-
-  /** Zod version target for version-specific handling */
-  zodVersion?: 'auto' | 'v3' | 'v4';
-
-  /** Whether Int/Float/Boolean/BigInt/Decimal(number) fields should emit coercing schemas */
-  inputCoercion?: boolean;
 }
 
 /**
@@ -167,7 +160,7 @@ function processModelWithZodIntegration(
       // Handle field processing errors gracefully
       console.warn(`Failed to process field ${field.name} in model ${model.name}:`, error);
 
-      const fallbackField = createFallbackFieldInfo(field, options.inputCoercion);
+      const fallbackField = createFallbackFieldInfo(field, options);
       fallbackField.zodErrors.push(
         `Field processing failed: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -234,7 +227,7 @@ function processFieldWithZodIntegration(
   if (!extractedComment || !extractedComment.hasZodAnnotations) {
     // No @zod annotations found
     if (options.generateFallbackSchemas !== false) {
-      enhancedField.zodSchema = generateFallbackSchema(field, options.inputCoercion);
+      enhancedField.zodSchema = generateFallbackSchema(field, options);
       enhancedField.zodImports = getRequiredImports(field.type);
     }
     enhancedField.fallbackToDefault = true;
@@ -261,12 +254,7 @@ function processFieldWithZodIntegration(
     }
 
     // Generate Zod schema from annotations
-    const baseType = getBaseZodTypeForField(
-      field,
-      options.inputCoercion,
-      undefined,
-      options.zodVersion || 'auto',
-    );
+    const baseType = getBaseZodTypeForField(field, undefined, options);
     const schemaResult = generateCompleteZodSchema(
       baseType,
       parseResult.annotations,
@@ -284,7 +272,7 @@ function processFieldWithZodIntegration(
 
       // Generate fallback if enabled
       if (options.generateFallbackSchemas !== false) {
-        enhancedField.zodSchema = generateFallbackSchema(field, options.inputCoercion);
+        enhancedField.zodSchema = generateFallbackSchema(field, options);
         enhancedField.zodImports = getRequiredImports(field.type);
       }
     }
@@ -296,7 +284,7 @@ function processFieldWithZodIntegration(
 
     // Generate fallback if enabled
     if (options.generateFallbackSchemas !== false) {
-      enhancedField.zodSchema = generateFallbackSchema(field, options.inputCoercion);
+      enhancedField.zodSchema = generateFallbackSchema(field, options);
       enhancedField.zodImports = getRequiredImports(field.type);
     }
   }
@@ -310,11 +298,14 @@ function processFieldWithZodIntegration(
  * @param field - Prisma DMMF field
  * @returns Fallback enhanced field info
  */
-function createFallbackFieldInfo(field: DMMF.Field, inputCoercion?: boolean): EnhancedFieldInfo {
+function createFallbackFieldInfo(
+  field: DMMF.Field,
+  options: BaseZodTypeOptions,
+): EnhancedFieldInfo {
   return {
     field,
     hasZodAnnotations: false,
-    zodSchema: generateFallbackSchema(field, inputCoercion),
+    zodSchema: generateFallbackSchema(field, options),
     zodImports: getRequiredImports(field.type),
     zodErrors: [],
     fallbackToDefault: true,
@@ -329,12 +320,8 @@ function createFallbackFieldInfo(field: DMMF.Field, inputCoercion?: boolean): En
  * @param field - Prisma DMMF field
  * @returns Fallback Zod schema string
  */
-function generateFallbackSchema(
-  field: DMMF.Field,
-  inputCoercion?: boolean,
-  zodVersion: 'auto' | 'v3' | 'v4' = 'auto',
-): string {
-  return getBaseZodTypeForField(field, inputCoercion, undefined, zodVersion);
+function generateFallbackSchema(field: DMMF.Field, options: BaseZodTypeOptions): string {
+  return getBaseZodTypeForField(field, undefined, options);
 }
 
 /**

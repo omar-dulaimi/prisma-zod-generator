@@ -2487,7 +2487,8 @@ async function generateVariantSchemaContent(
     validateTypeCompatibility: true,
     collectDetailedErrors: true,
     zodVersion: config?.zodImportTarget || 'auto',
-    inputCoercion: config?.inputCoercion === true,
+    inputCoercion: config?.inputCoercion === true && variantName === 'input',
+    decimalMode: config?.decimalMode,
   });
   const enhancedModel = enhancedModels[0];
 
@@ -2739,7 +2740,12 @@ function getZodTypeForField(field: DMMF.Field, variantName?: string): string {
       } else if (cfg?.decimalMode === 'string') {
         baseType = 'string()';
       } else {
-        baseType = cfg?.inputCoercion && variantName === 'input' ? 'coerce.number()' : 'number()'; // Default to number for backward compatibility
+        // Default to number for backward compatibility. It only coerces in 'number' mode:
+        // otherwise a large Decimal sent as a string would be rounded without notice.
+        baseType =
+          cfg?.inputCoercion && variantName === 'input' && cfg.decimalMode === 'number'
+            ? 'coerce.number()'
+            : 'number()';
       }
       break;
     default:

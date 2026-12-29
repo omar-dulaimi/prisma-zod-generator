@@ -299,13 +299,11 @@ query-string parameter — is converted before validation instead of rejected. C
 the rest of the validators after it as usual. `Int`, `Float` and `BigInt` use Zod's
 coercing constructors (`z.coerce.number()`, `z.coerce.bigint()`), while `Boolean`
 does **not** use `z.coerce.boolean()` (which applies JavaScript's `Boolean(x)` — it
-would turn `'false'` into `true` and flatten nested objects). Instead it accepts the
-string forms `'true'`/`'false'` alongside real booleans via
-`z.union([z.boolean(), z.stringbool()])` on Zod 4, or a `z.preprocess` mapping them
-onto `z.boolean()` on Zod 3. See [`inputCoercion`](../config/input-coercion.md), the
-generator-level switch that applies equivalent coercion to every filter, CRUD-input
-and input-variant field, any field with `@zod.coerce()`, and the `take`/`skip`
-pagination arguments. `DateTime` fields already have this behavior through the
+would turn `'false'` into `true` and flatten nested objects). Instead it accepts exactly
+the strings `'true'` and `'false'` alongside real booleans, through `z.stringbool()` on
+Zod 4 or a `z.preprocess` on Zod 3. To coerce every input field instead of annotating
+them one by one, set the generator-level [`inputCoercion`](../config/input-coercion.md)
+option. `DateTime` fields already have this behavior through the
 generator-level [`dateTimeStrategy: 'coerce'`](../reference/config-options.md)
 option instead of a per-field annotation.
 
@@ -326,8 +324,11 @@ Generated schema:
 export const CoerceExampleCreateInputSchema = z.object({
   count: z.coerce.number().int().min(1),
   ratio: z.coerce.number(),
-  agree: z.union([z.boolean(), z.stringbool()]), // Zod 4
-  // Zod 3: agree: z.preprocess((v) => v === "true" ? true : v === "false" ? false : v, z.boolean()),
+  // Zod 4
+  agree: z.union([
+    z.boolean(),
+    z.stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive' }),
+  ]),
 });
 ```
 

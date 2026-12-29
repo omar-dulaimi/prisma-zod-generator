@@ -82,12 +82,20 @@ model CoerceList {
     expect(scalars).toContain('z.coerce.bigint()');
   });
 
-  it('coerces Boolean via the true/false string union', () => {
-    // z.coerce.boolean() would apply Boolean(x): 'false' -> true, nested objects
-    // flatten to boolean, and an omitted required Boolean would pass as false.
-    // The @zod.coerce() path and the inputCoercion option share this form.
-    expect(scalars).toContain('z.union([z.boolean(), z.stringbool()])');
-    expect(scalars).not.toContain('z.coerce.boolean()');
+  it("coerces Boolean by reading 'true' and 'false', not by truthiness", async () => {
+    // z.coerce.boolean() would apply Boolean(x): 'false' would become true, and an
+    // omitted required Boolean would pass as false.
+    const { CoerceScalarsCreateInputObjectZodSchema: schema } = await import(scalarsPath);
+    const active = (value?: unknown) => {
+      const result = schema.safeParse({ count: 1, ratio: 1, big: 1n, active: value });
+      return result.success ? result.data.active : 'rejected';
+    };
+
+    expect(active('false')).toBe(false);
+    expect(active('true')).toBe(true);
+    expect(active(false)).toBe(false);
+    expect(active('yes')).toBe('rejected');
+    expect(active()).toBe('rejected');
   });
 
   it('rejects @zod.coerce() on String instead of emitting z.coerce.string()', () => {

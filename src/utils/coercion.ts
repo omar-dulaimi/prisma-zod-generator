@@ -3,8 +3,7 @@ import { logger } from './logger';
 /**
  * Resolve the effective Zod major version for a `zodImportTarget`.
  *
- * `'auto'` (the default) falls back to detecting the installed `zod` package,
- * matching the resolver used elsewhere in the generator.
+ * `'auto'` (the default) falls back to detecting the installed `zod` package.
  */
 export function resolveZodVersion(target: 'auto' | 'v3' | 'v4'): 'v3' | 'v4' {
   if (target === 'v3' || target === 'v4') {
@@ -47,7 +46,8 @@ export function resolveZodVersion(target: 'auto' | 'v3' | 'v4'): 'v3' | 'v4' {
  * The string-to-boolean mapping must survive `z.toJSONSchema()` (used by JSON
  * Schema compatibility mode), so a `.transform()` is out — it would not be
  * representable — and a `z.preprocess()` / `z.stringbool()` union is used
- * instead.
+ * instead. Both accept exactly `'true'` and `'false'`: left at its defaults,
+ * `z.stringbool()` would also take `'1'`, `'yes'` or `'TRUE'`.
  *
  * Returns the member suffix (no leading `z.`) so callers compose it either as
  * `z.<suffix>` or within an already prefixed chain.
@@ -59,9 +59,9 @@ export function resolveZodVersion(target: 'auto' | 'v3' | 'v4'): 'v3' | 'v4' {
  */
 export function booleanCoercionExpr(target: 'auto' | 'v3' | 'v4'): string {
   if (resolveZodVersion(target) === 'v4') {
-    return 'union([z.boolean(), z.stringbool()])';
+    return `union([z.boolean(), z.stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive' })])`;
   }
-  return 'preprocess((v) => v === "true" ? true : v === "false" ? false : v, z.boolean())';
+  return `preprocess((v) => v === 'true' ? true : v === 'false' ? false : v, z.boolean())`;
 }
 
 /**

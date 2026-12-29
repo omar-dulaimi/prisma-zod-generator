@@ -262,7 +262,7 @@ export const ConfigurationSchema: JSONSchema7 = {
       type: 'boolean',
       default: false,
       description:
-        "When true, coerce 'true'/'false' into booleans and numeric strings into numbers/bigints on DMMF input types (filter, CRUD input, select, include objects and argument schemas including take/skip) and the input variant. Booleans accept 'true'/'false' strings via z.union([z.boolean(), z.stringbool()]) (Zod 4) or a preprocess mapping (Zod 3) instead of the lossy z.coerce.boolean(). Pure models, result variants and result schemas stay strict. Useful when validating HTTP query parameters where values arrive as strings.",
+        "When true, input schemas and the input variant convert numeric strings for Int, Float and BigInt fields (and Decimal with decimalMode 'number'), and accept 'true' and 'false' for Boolean fields. Pure models, the pure and result variants and result schemas stay strict. Useful for HTTP query parameters and form data, where every value arrives as a string.",
     },
     jsonSchemaCompatible: {
       type: 'boolean',
