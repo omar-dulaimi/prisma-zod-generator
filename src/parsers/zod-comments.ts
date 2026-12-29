@@ -18,6 +18,11 @@ export interface FieldCommentContext {
   comment: string;
   isOptional: boolean;
   isList: boolean;
+  /**
+   * The field is a BigInt that is not emitted as `z.bigint()`: `jsonSchemaCompatible` makes it a
+   * number or a string, whose bounds are numbers.
+   */
+  bigIntAsNumber?: boolean;
 }
 
 /**
@@ -315,36 +320,9 @@ function extractZodAnnotations(comment: string): string[] {
 
     // Check if there are parameters
     if (currentIndex < comment.length && comment[currentIndex] === '(') {
-      // Find the matching closing parenthesis with proper nesting
-      let depth = 0;
-      let inString = false;
-      let stringChar = '';
-
-      while (currentIndex < comment.length) {
-        const char = comment[currentIndex];
-
-        if (!inString && (char === '"' || char === "'")) {
-          inString = true;
-          stringChar = char;
-        } else if (inString && char === stringChar && comment[currentIndex - 1] !== '\\') {
-          inString = false;
-          stringChar = '';
-        } else if (!inString) {
-          if (char === '(') {
-            depth++;
-          } else if (char === ')') {
-            depth--;
-            if (depth === 0) {
-              currentIndex++; // Include the closing parenthesis
-              break;
-            }
-          }
-        }
-        currentIndex++;
-      }
-
-      if (depth === 0) {
-        annotations.push(comment.substring(startIndex, currentIndex));
+      const closeParen = findBalancedParentheses(comment, currentIndex + 1);
+      if (closeParen !== -1) {
+        annotations.push(comment.substring(startIndex, closeParen + 1));
       }
     } else {
       // No parameters, just method name (and possible generics)
@@ -716,27 +694,12 @@ function parseMethodChain(
     // Check for parameter list
     let parameterString = '';
     if (iAfterName < chainString.length && chainString[iAfterName] === '(') {
-      // Find matching closing parenthesis, handling nested parentheses
-      let parenCount = 1;
-      const paramStart = iAfterName + 1;
-      let paramEnd = paramStart;
-
-      while (paramEnd < chainString.length && parenCount > 0) {
-        const char = chainString[paramEnd];
-        if (char === '(') {
-          parenCount++;
-        } else if (char === ')') {
-          parenCount--;
-        }
-        paramEnd++;
-      }
-
-      if (parenCount === 0) {
-        parameterString = chainString.slice(iAfterName, paramEnd);
-        i = paramEnd;
-      } else {
+      const closeParen = findBalancedParentheses(chainString, iAfterName + 1);
+      if (closeParen === -1) {
         throw new Error(`Unmatched parentheses in method ${methodName}`);
       }
+      parameterString = chainString.slice(iAfterName, closeParen + 1);
+      i = closeParen + 1;
     } else {
       // No parameters
       parameterString = '()';
@@ -790,56 +753,14 @@ function parseZodParameters(
   }
 
   try {
-    // Handle simple cases first
-    if (isSimpleParameter(innerParams)) {
-      return [parseSimpleParameter(innerParams)];
-    }
-
-    // Handle multiple parameters - split by commas not inside quotes or nested structures
-    const paramParts = splitParameters(innerParams);
-    return paramParts.map((part) => parseSimpleParameter(part.trim()));
+    return splitParameters(innerParams).map((part) =>
+      parseSimpleParameter(part, context.fieldType),
+    );
   } catch (error) {
     throw new Error(
       `Failed to parse parameters "${innerParams}" for ${methodName}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-}
-
-/**
- * Check if parameter string is a simple single parameter
- *
- * @param paramString - Parameter string
- * @returns True if simple parameter
- */
-function isSimpleParameter(paramString: string): boolean {
-  const trimmed = paramString.trim();
-
-  // Check if it contains unquoted commas (indicating multiple parameters)
-  let inQuotes = false;
-  let quoteChar = '';
-  let bracketDepth = 0;
-
-  for (let i = 0; i < trimmed.length; i++) {
-    const char = trimmed[i];
-
-    if (!inQuotes && (char === '"' || char === "'")) {
-      inQuotes = true;
-      quoteChar = char;
-    } else if (inQuotes && char === quoteChar && trimmed[i - 1] !== '\\') {
-      inQuotes = false;
-      quoteChar = '';
-    } else if (!inQuotes) {
-      if (char === '[' || char === '{' || char === '(') {
-        bracketDepth++;
-      } else if (char === ']' || char === '}' || char === ')') {
-        bracketDepth--;
-      } else if (char === ',' && bracketDepth === 0) {
-        return false; // Multiple parameters
-      }
-    }
-  }
-
-  return true;
 }
 
 /**
@@ -881,61 +802,73 @@ function parseGenericArgs(
 }
 
 /**
- * Split parameter string by commas, respecting quotes and nested structures
+ * Split parameter string by commas, respecting literals and nested structures
  *
  * @param paramString - Parameter string
  * @returns Array of parameter parts
  */
 function splitParameters(paramString: string): string[] {
   const parts: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  let quoteChar = '';
+  let partStart = 0;
   let bracketDepth = 0;
+  let pos = 0;
 
-  for (let i = 0; i < paramString.length; i++) {
-    const char = paramString[i];
-
-    if (!inQuotes && (char === '"' || char === "'")) {
-      inQuotes = true;
-      quoteChar = char;
-      current += char;
-    } else if (inQuotes && char === quoteChar && paramString[i - 1] !== '\\') {
-      inQuotes = false;
-      quoteChar = '';
-      current += char;
-    } else if (!inQuotes) {
-      if (char === '[' || char === '{' || char === '(') {
-        bracketDepth++;
-        current += char;
-      } else if (char === ']' || char === '}' || char === ')') {
-        bracketDepth--;
-        current += char;
-      } else if (char === ',' && bracketDepth === 0) {
-        parts.push(current);
-        current = '';
-      } else {
-        current += char;
-      }
-    } else {
-      current += char;
+  while (pos < paramString.length) {
+    const afterLiteral = skipLiteral(paramString, pos);
+    if (afterLiteral > pos) {
+      pos = afterLiteral;
+      continue;
     }
+
+    const char = paramString[pos];
+    if (char === '[' || char === '{' || char === '(') {
+      bracketDepth++;
+    } else if (char === ']' || char === '}' || char === ')') {
+      bracketDepth--;
+    } else if (char === ',' && bracketDepth === 0) {
+      parts.push(paramString.slice(partStart, pos));
+      partStart = pos + 1;
+    }
+
+    pos++;
   }
 
-  if (current) {
-    parts.push(current);
+  if (partStart < paramString.length) {
+    parts.push(paramString.slice(partStart));
   }
 
   return parts;
+}
+
+/** An argument that is code, to be emitted exactly as written. */
+interface JsExpression {
+  __js_expression__: string;
+}
+
+function isJsExpression(param: unknown): param is JsExpression {
+  return typeof param === 'object' && param !== null && '__js_expression__' in param;
+}
+
+/**
+ * Whether an unquoted argument is code: `new Date()`, `z.string()`, `function ...`, `(v) => ...`
+ */
+function looksLikeCode(text: string): boolean {
+  const isDottedOrCtorCall = /^(new\s+\w+\(|RegExp\(|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\()/;
+  const isFunctionKeyword = /^\s*function\b/;
+  const isArrowFunction = /^\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/;
+  return (
+    isDottedOrCtorCall.test(text) || isFunctionKeyword.test(text) || isArrowFunction.test(text)
+  );
 }
 
 /**
  * Parse a single parameter value
  *
  * @param paramValue - Parameter string value
+ * @param fieldType - Prisma type of the annotated field
  * @returns Parsed parameter value
  */
-function parseSimpleParameter(paramValue: string): unknown {
+function parseSimpleParameter(paramValue: string, fieldType: string): unknown {
   const trimmed = paramValue.trim();
 
   if (!trimmed) {
@@ -950,6 +883,11 @@ function parseSimpleParameter(paramValue: string): unknown {
   if (trimmed === 'null') return null;
   if (trimmed === 'undefined') return undefined;
 
+  // Integers on a BigInt field, read exactly: as a number, Int64's own limits would be rounded
+  if (fieldType === 'BigInt' && /^-?\d+n?$/.test(trimmed)) {
+    return BigInt(trimmed.replace('n', ''));
+  }
+
   // Numbers (integers and floats)
   if (/^-?\d+$/.test(trimmed)) {
     return parseInt(trimmed, 10);
@@ -963,11 +901,11 @@ function parseSimpleParameter(paramValue: string): unknown {
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
     (trimmed.startsWith("'") && trimmed.endsWith("'"))
   ) {
-    return trimmed.slice(1, -1);
+    return trimmed.slice(1, -1).replace(/\\(["'\\])/g, '$1');
   }
 
   // Regular expressions
-  if (trimmed.startsWith('/') && trimmed.match(/\/[gimuy]*$/)) {
+  if (trimmed.startsWith('/') && trimmed.match(/\/[dgimsuvy]*$/)) {
     try {
       const lastSlash = trimmed.lastIndexOf('/');
       const pattern = trimmed.slice(1, lastSlash);
@@ -999,20 +937,8 @@ function parseSimpleParameter(paramValue: string): unknown {
     }
   }
 
-  // Complex expressions (like new Date(), function calls, etc.)
-  if (trimmed.includes('(') && trimmed.includes(')')) {
-    // Pass through complex expressions as-is for evaluation at runtime
-    return trimmed;
-  }
-
-  // Unquoted strings (identifiers, etc.)
-  if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(trimmed)) {
-    return trimmed;
-  }
-
-  // If we can't parse it, pass it through as a raw string
-  // This allows complex expressions to be used in the generated code
-  return trimmed;
+  // Code to evaluate at runtime, or else a bare word, which is taken as a string
+  return looksLikeCode(trimmed) ? { __js_expression__: trimmed } : trimmed;
 }
 
 /**
@@ -1301,6 +1227,11 @@ function isErrorMessageParam(param: unknown): boolean {
   );
 }
 
+/** Accept a string, or code that may produce one. */
+function isStringParam(param: unknown): boolean {
+  return typeof param === 'string' || isJsExpression(param);
+}
+
 /**
  * Validate parameters for string validation methods
  *
@@ -1330,10 +1261,10 @@ function validateStringMethodParameters(method: string, parameters: unknown[]): 
       if (parameters.length < 1 || parameters.length > 2) {
         throw new Error(`regex requires 1-2 parameters (RegExp/string, optional error message)`);
       }
-      if (!(parameters[0] instanceof RegExp || typeof parameters[0] === 'string')) {
+      if (!(parameters[0] instanceof RegExp || isStringParam(parameters[0]))) {
         throw new Error(`regex first parameter must be a RegExp or string`);
       }
-      if (parameters.length === 2 && typeof parameters[1] !== 'string') {
+      if (parameters.length === 2 && !isStringParam(parameters[1])) {
         throw new Error(`regex second parameter (error message) must be a string`);
       }
       break;
@@ -1341,13 +1272,13 @@ function validateStringMethodParameters(method: string, parameters: unknown[]): 
     case 'includes':
     case 'startsWith':
     case 'endsWith':
-      if (parameters.length !== 1 || typeof parameters[0] !== 'string') {
+      if (parameters.length !== 1 || !isStringParam(parameters[0])) {
         throw new Error(`${method} requires a string parameter`);
       }
       break;
 
     case 'hash':
-      if (parameters.length !== 1 || typeof parameters[0] !== 'string') {
+      if (parameters.length !== 1 || !isStringParam(parameters[0])) {
         throw new Error(`hash requires a single string algorithm parameter (e.g., 'sha256')`);
       }
       break;
@@ -1603,7 +1534,13 @@ function mapAnnotationToZodMethod(
   context: FieldCommentContext,
   zodVersion: 'auto' | 'v3' | 'v4' = 'auto',
 ): MethodMappingResult {
-  const { method, parameters } = annotation;
+  const { method } = annotation;
+  // Only z.bigint() takes bigints. The length of a list is a number, and so is the bound of a
+  // BigInt that is emitted as something else.
+  const parameters =
+    context.isList || context.bigIntAsNumber
+      ? annotation.parameters.map((param) => (typeof param === 'bigint' ? Number(param) : param))
+      : annotation.parameters;
 
   // Schema metadata (issues #225/#371). describe exists on v3 and v4; meta is
   // v4-only and downgrades to .describe(description) on v3.
@@ -1701,6 +1638,7 @@ function mapAnnotationToZodMethod(
     if (
       schemaCandidate &&
       typeof schemaCandidate === 'object' &&
+      !isJsExpression(schemaCandidate) &&
       !('__js_object_literal__' in (schemaCandidate as Record<string, unknown>))
     ) {
       const zodSchema = inferZodTypeFromValue(schemaCandidate);
@@ -2382,20 +2320,11 @@ function formatSingleParameter(param: unknown): string {
     return 'undefined';
   }
 
+  if (isJsExpression(param)) {
+    return param.__js_expression__;
+  }
+
   if (typeof param === 'string') {
-    // Check if it's a complex expression that shouldn't be quoted
-    // Complex expressions include: new Date(), RegExp(), function calls,
-    // arrow functions (value => ... or (value) => ...), async arrows, or dotted calls like z.string()
-    const isDottedOrCtorCall = /^(new\s+\w+\(|RegExp\(|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\()/;
-    const isFunctionKeyword = /^\s*function\b/;
-    const isArrowFunction = /^\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/;
-    if (
-      isDottedOrCtorCall.test(param) ||
-      isFunctionKeyword.test(param) ||
-      isArrowFunction.test(param)
-    ) {
-      return param; // Return complex/functional expressions as-is
-    }
     // Prefer double quotes for URL-like strings (e.g., https://) to match snapshots
     if (/^https?:\/\//i.test(param)) {
       const escapedDq = param.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -2408,6 +2337,11 @@ function formatSingleParameter(param: unknown): string {
 
   if (typeof param === 'number' || typeof param === 'boolean') {
     return String(param);
+  }
+
+  if (typeof param === 'bigint') {
+    // Not a `0n` literal, which needs an ES2020 target
+    return `BigInt("${param}")`;
   }
 
   if (param instanceof RegExp) {
@@ -2983,6 +2917,71 @@ function parseImportStatement(
 }
 
 /**
+ * Whether the `/` at `pos` opens a regex. Straight after a value it is a division instead, and a
+ * keyword such as `return` is not a value.
+ */
+function opensRegex(text: string, pos: number): boolean {
+  const before = text.slice(0, pos).trimEnd();
+  return (
+    !/[\w$)\]}"'`]$/.test(before) ||
+    /(?:^|[^\w$.])(?:return|typeof|void|case|in|of|do|else|await|yield)$/.test(before)
+  );
+}
+
+/**
+ * Whether the literal opened at `start` can end with the delimiter at `end`.
+ *
+ * A regex ends where its pattern is complete and a bracket, separator or property access follows. A
+ * string does not end right before another word, unless that is an operator.
+ *
+ * That is more lenient than JavaScript, on purpose. Nothing flags `/^(a/b)$/` or `'Can't be empty'`
+ * inside a comment, and existing schemas rely on both being understood.
+ */
+function canCloseLiteral(text: string, start: number, end: number): boolean {
+  const rest = text.slice(end + 1);
+  if (text[end] !== '/') {
+    return !/^[ \t]*(?!(?:in|instanceof|as|satisfies)\b)[\w$]/.test(rest);
+  }
+
+  const afterRegex = rest.match(/^([a-z]*)\s*(?:$|[)\]},;:]|\.[a-z_$])/i);
+  if (!afterRegex) {
+    return false;
+  }
+
+  try {
+    return Boolean(new RegExp(text.slice(start + 1, end), afterRegex[1]));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Step over the string or regex literal that starts at `pos`.
+ *
+ * Everything that looks for a bracket or a comma in annotation text goes through here, so that the
+ * ones inside `"a) b"` and `/[)]/` count as content.
+ *
+ * @returns The position after the literal, or `pos` if none starts there or it is never closed
+ */
+function skipLiteral(text: string, pos: number): number {
+  const opener = text[pos];
+  const isString = opener === '"' || opener === "'" || opener === '`';
+  if (!isString && !(opener === '/' && opensRegex(text, pos))) {
+    return pos;
+  }
+
+  for (let i = pos + 1; i < text.length; i++) {
+    if (text[i] === '\\') {
+      i++;
+    } else if (text[i] === opener && canCloseLiteral(text, pos, i)) {
+      return i + 1;
+    }
+  }
+
+  return pos;
+}
+
+/**
  * Find balanced parentheses in a string starting from a given position
  *
  * @param text - Text to search in
@@ -2992,33 +2991,17 @@ function parseImportStatement(
 export function findBalancedParentheses(text: string, startPos: number): number {
   let depth = 1;
   let pos = startPos;
-  let inString = false;
-  let quote = '';
 
-  while (pos < text.length && depth > 0) {
-    const ch = text[pos];
-
-    if (inString) {
-      if (ch === '\\') {
-        pos += 2;
-        continue;
-      }
-
-      if (ch === quote) {
-        inString = false;
-        quote = '';
-      }
-
-      pos++;
+  while (pos < text.length) {
+    const afterLiteral = skipLiteral(text, pos);
+    if (afterLiteral > pos) {
+      pos = afterLiteral;
       continue;
     }
 
-    if (ch === '"' || ch === "'") {
-      inString = true;
-      quote = ch;
-    } else if (ch === '(') {
+    if (text[pos] === '(') {
       depth++;
-    } else if (ch === ')') {
+    } else if (text[pos] === ')') {
       depth--;
       if (depth === 0) {
         return pos;
