@@ -1,3 +1,13 @@
+## [3.3.3](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.3.2...v3.3.3) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **generator:** emit objects/index.ts whenever objects are enabled ([#419](https://github.com/omar-dulaimi/prisma-zod-generator/issues/419)) ([f3af21b](https://github.com/omar-dulaimi/prisma-zod-generator/commit/f3af21bd68acd60991d99c5e1de1a8423b3a4df3))
+
+### 📚 Documentation
+
+* pin Prisma 7 in the install steps and explain the Prisma 8 error ([#422](https://github.com/omar-dulaimi/prisma-zod-generator/issues/422)) ([e60c0e9](https://github.com/omar-dulaimi/prisma-zod-generator/commit/e60c0e9ee39d8a6b17bcc7dc93c6f738089e7ef4))
+
 ## [3.3.2](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.3.1...v3.3.2) (2026-12-28)
 
 ### 🐛 Bug Fixes
