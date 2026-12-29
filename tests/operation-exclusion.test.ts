@@ -584,4 +584,97 @@ model User {
       GENERATION_TIMEOUT,
     );
   });
+
+  describe('Operation Limits on Related Models', () => {
+    const limits = {
+      Invoice: ['create'],
+      Profile: ['findUnique'],
+      Comment: ['findMany'],
+      Post: ['findMany', 'findUnique', 'create', 'update'],
+      Draft: [],
+    };
+    const names = Object.keys(limits);
+
+    it.each([false, true])(
+      'should still write every object schema the index loads (emit.crud: %s)',
+      async (crud) => {
+        const testEnv = await TestEnvironment.createTestEnv(`operation-limits-crud-${crud}`);
+
+        try {
+          const models = Object.fromEntries(
+            Object.entries(limits).map(([name, operations]) => [name, { operations }]),
+          );
+          writeFileSync(
+            join(testEnv.testDir, 'config.json'),
+            JSON.stringify({ emit: { crud }, models }),
+          );
+          writeFileSync(
+            testEnv.schemaPath,
+            `
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+generator zod {
+  provider = "node ./lib/generator.js"
+  output   = "${testEnv.outputDir}/schemas"
+  config   = "./config.json"
+}
+
+model User {
+  id Int @id @default(autoincrement())
+${names.map((name) => `  ${name.toLowerCase()}s ${name}[]`).join('\n')}
+}
+${names
+  .map(
+    (name) => `
+model ${name} {
+  id     Int    @id @default(autoincrement())
+  title  String
+  user   User   @relation(fields: [userId], references: [id])
+  userId Int
+}
+`,
+  )
+  .join('')}`,
+          );
+
+          await testEnv.runGeneration();
+
+          const schemasDir = join(testEnv.outputDir, 'schemas');
+          // Fails on the first file that is imported but was never written
+          const index = (await import(join(schemasDir, 'index.ts'))) as Record<
+            string,
+            { safeParse: (value: unknown) => { success: boolean } }
+          >;
+          const accepts = (name: string, value: unknown) => index[name].safeParse(value).success;
+
+          for (const name of names) {
+            const relation = `${name.toLowerCase()}s`;
+            const create = (title: unknown) => ({ [relation]: { create: { title } } });
+            expect(accepts('UserCreateInputObjectZodSchema', create('ok'))).toBe(true);
+            expect(accepts('UserCreateInputObjectZodSchema', create(1))).toBe(false);
+
+            const select = (field: string) => ({ [relation]: { select: { [field]: true } } });
+            expect(accepts('UserSelectObjectZodSchema', select('title'))).toBe(true);
+            expect(accepts('UserSelectObjectZodSchema', select('nope'))).toBe(false);
+          }
+
+          // The limit still leaves out what nothing imports
+          const written = (file: string) => existsSync(join(schemasDir, `${file}.schema.ts`));
+          expect(written('objects/PostUpdateInput')).toBe(true);
+          expect(written('objects/CommentUpdateInput')).toBe(false);
+          expect(written('findManyComment')).toBe(crud);
+          expect(written('findManyInvoice')).toBe(false);
+        } finally {
+          await testEnv.cleanup();
+        }
+      },
+      GENERATION_TIMEOUT,
+    );
+  });
 });

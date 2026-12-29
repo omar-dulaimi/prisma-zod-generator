@@ -1,11 +1,11 @@
 import { DMMF } from '@prisma/generator-helper';
 import Transformer from '../transformer';
-import { shouldGenerateIncludeForModel } from './include-helpers';
 import {
   checkIsModelRelationField,
   checkModelHasEnabledManyModelRelation,
   getEnabledModels,
   getFilteredModelFields,
+  isFindManySchemaEmitted,
 } from './model-helpers';
 
 export function addMissingInputObjectTypesForSelect(
@@ -52,7 +52,7 @@ function getFilteredModelCountOutputTypes(outputObjectTypes: DMMF.OutputType[]) 
   return modelCountOutputTypes.filter(({ name }) => {
     // Extract model name from count output type (e.g., "UserCountOutputType" -> "User")
     const modelName = name.replace('CountOutputType', '');
-    return shouldGenerateIncludeForModel(modelName);
+    return Transformer.isModelEnabled(modelName);
   });
 }
 
@@ -195,11 +195,6 @@ function generateModelSelectInputObjectTypes(models: DMMF.Model[]) {
   for (const model of models) {
     const { name: modelName } = model;
 
-    // Skip if model doesn't support select operations
-    if (!shouldGenerateIncludeForModel(modelName)) {
-      continue;
-    }
-
     const fields: DMMF.SchemaArg[] = [];
 
     // Get filtered fields for the 'result' variant (what can be selected)
@@ -223,7 +218,7 @@ function generateModelSelectInputObjectTypes(models: DMMF.Model[]) {
         if (Transformer.isModelEnabled(type)) {
           const schemaArgInputType: DMMF.SchemaArg['inputTypes'][0] = {
             isList: false,
-            type: isList ? `${type}FindManyArgs` : `${type}Args`,
+            type: isList && isFindManySchemaEmitted(type) ? `${type}FindManyArgs` : `${type}Args`,
             location: 'inputObjectTypes',
             namespace: 'prisma',
           };
