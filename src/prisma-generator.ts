@@ -36,7 +36,8 @@ import {
 } from './typed-json/emission';
 import { resolveTypedJsonField } from './typed-json/resolver';
 import { resolveTypedJsonConfig } from './config/typed-json';
-import type { CustomImport } from './parsers/zod-comments';
+import { buildArrayVariantField } from './helpers/array-variant-field';
+import { extractFieldCustomImports, type CustomImport } from './parsers/zod-comments';
 import type { SchemaEnumWithValues } from './types';
 import { ResolvedSafetyConfig } from './types/safety';
 import { logger } from './utils/logger';
@@ -1999,6 +2000,12 @@ async function generateVariantSchemas(models: DMMF.Model[], config: CustomGenera
             variantDef.transformOptionalToRequired,
           );
           const removeValidation: boolean = Boolean(variantDef.removeValidation);
+          const getAnnotations = (field: DMMF.Field): string[] =>
+            removeValidation
+              ? []
+              : [additionalValidation[field.name], field.documentation].filter(
+                  (text): text is string => typeof text === 'string',
+                );
 
           // Build field definitions with basic rules
           const enabledFields = model.fields.filter((field) => !excludeFields.includes(field.name));
@@ -2024,112 +2031,32 @@ async function generateVariantSchemas(models: DMMF.Model[], config: CustomGenera
           );
           const fieldLines = enabledFields
             .map((field) => {
-              // Base zod type
               const isFieldComposite = field.kind === 'object' && !field.relationName;
-              let zod =
+              const baseSchema =
                 field.kind === 'enum'
-                  ? `${String(field.type)}Schema`
+                  ? `${String(field.type)}Schema${field.isList ? '.array()' : ''}`
                   : isFieldComposite
                     ? `${String(field.type)}ObjectEqualityInputObjectSchema${field.isList ? '.array()' : ''}`
                     : `z.${getZodTypeForField(field, variantNameForRules)}`;
 
-              // Apply optionality rules
-              const wasRequired = field.isRequired;
-              const shouldOptional =
-                makeOptional.includes(field.name) ||
-                transformRequiredToOptional.includes(field.name) ||
-                (!wasRequired && variantNameForRules === 'input');
-              if (transformOptionalToRequired && !wasRequired) {
-                // force required: do nothing (skip .optional())
-              } else if (shouldOptional) {
-                zod += '.optional()';
-              }
+              const isOptional =
+                !(transformOptionalToRequired && !field.isRequired) &&
+                (makeOptional.includes(field.name) ||
+                  transformRequiredToOptional.includes(field.name) ||
+                  (!field.isRequired && variantNameForRules === 'input'));
 
-              // Apply validations
-              if (!removeValidation) {
-                // From config.additionalValidation
-                const v = additionalValidation[field.name];
-                if (v && typeof v === 'string' && v.startsWith('@zod')) {
-                  zod += v.replace('@zod', '');
-                }
-                // From Prisma field documentation comments (/// @zod...)
-                const doc: string | undefined =
-                  (field as unknown as { documentation?: string; doc?: string }).documentation ||
-                  (field as unknown as { documentation?: string; doc?: string }).doc ||
-                  undefined;
-                if (doc && doc.includes('@zod')) {
-                  // Handle @zod.custom.use() as complete schema replacement
-                  const customUseMatch = doc.match(
-                    /@zod\.custom\.use\(((?:[^()]|\([^)]*\))*)\)(.*)$/m,
-                  );
-                  if (customUseMatch) {
-                    const baseExpression = customUseMatch[1].trim();
-                    const chainedMethods = customUseMatch[2].trim();
-
-                    if (baseExpression) {
-                      // Completely replace the base schema with custom expression
-                      zod = baseExpression;
-                      if (chainedMethods) {
-                        zod += chainedMethods;
-                      }
-                    }
-                  } else {
-                    // Handle @zod.custom({ ... }) for object/array literals
-                    const customMatch = doc.match(
-                      /@zod\.custom\(((?:\{[^}]*\}|\[[^\]]*\]|(?:[^()]|\([^)]*\))*?))\)(.*)$/m,
-                    );
-                    if (customMatch) {
-                      const objectExpression = customMatch[1].trim();
-                      const chainedMethods = customMatch[2].trim();
-
-                      if (objectExpression) {
-                        if (objectExpression.startsWith('{')) {
-                          // Convert JSON object to z.object()
-                          try {
-                            const parsedObject = JSON.parse(objectExpression);
-                            const zodObject = convertObjectToZodSchema(parsedObject);
-                            zod = `z.object(${zodObject})`;
-                          } catch {
-                            // If JSON parsing fails, preserve the raw expression
-                            zod = `z.object(${objectExpression})`;
-                          }
-                        } else if (objectExpression.startsWith('[')) {
-                          // Convert JSON array to z.array()
-                          try {
-                            const parsedArray = JSON.parse(objectExpression);
-                            const zodArray = convertArrayToZodSchema(parsedArray);
-                            zod = `z.array(${zodArray})`;
-                          } catch {
-                            // If JSON parsing fails, preserve the raw expression
-                            zod = `z.array(${objectExpression})`;
-                          }
-                        } else {
-                          // For other expressions, use them directly
-                          zod = objectExpression;
-                        }
-
-                        // Add any chained methods
-                        if (chainedMethods) {
-                          zod += chainedMethods;
-                        }
-                      }
-                    } else {
-                      // Regular @zod annotation processing
-                      const m = doc.match(/@zod(.*)$/m);
-                      if (m && m[1]) {
-                        zod += m[1];
-                      }
-                    }
-                  }
-                }
-              }
+              const schema = buildArrayVariantField({
+                field,
+                modelName: model.name,
+                baseSchema,
+                annotations: getAnnotations(field),
+                isOptional,
+                zodVersion: config.zodImportTarget ?? 'auto',
+              });
 
               // Nullable for optional string in input
-              if (!field.isRequired && field.type === 'String') {
-                zod += '.nullable()';
-              }
-
-              return `  ${field.name}: ${zod}`;
+              const isNullable = !field.isRequired && field.type === 'String';
+              return `  ${field.name}: ${schema}${isNullable ? '.nullable()' : ''}`;
             })
             .join(',\n');
 
@@ -2172,6 +2099,14 @@ async function generateVariantSchemas(models: DMMF.Model[], config: CustomGenera
                 )
                 .join('\n') + '\n'
             : '';
+          const customImports = new Transformer({}).generateCustomImportStatements(
+            enabledFields
+              .flatMap((field) =>
+                getAnnotations(field).map((documentation) => ({ ...field, documentation })),
+              )
+              .flatMap((field) => extractFieldCustomImports(field, model.name).imports)
+              .filter(({ isTypeOnly }) => !isTypeOnly),
+          );
           // Check if Prisma import is needed (for Decimal or other Prisma types)
           const needsPrismaImport = fieldLines.includes('Prisma.');
           const prismaImport = needsPrismaImport
@@ -2196,7 +2131,7 @@ async function generateVariantSchemas(models: DMMF.Model[], config: CustomGenera
             // fallback to default naming
             typeName = `${model.name}Type`;
           }
-          const content = `${zImport}${prismaImport}${enumSchemaImports}${compositeSchemaImports}// prettier-ignore\nexport const ${schemaName} = z.object({\n${fieldLines}\n})${strictModeSuffix};\n\nexport type ${typeName} = z.infer<typeof ${schemaName}>;\n`;
+          const content = `${zImport}${prismaImport}${customImports}${enumSchemaImports}${compositeSchemaImports}// prettier-ignore\nexport const ${schemaName} = z.object({\n${fieldLines}\n})${strictModeSuffix};\n\nexport type ${typeName} = z.infer<typeof ${schemaName}>;\n`;
           await writeFileSafely(filePath, content);
           exportLines.push(`export { ${schemaName} } from './${fileBase}${importExtension}';`);
         }
@@ -3056,58 +2991,6 @@ async function generatePureModelSchemas(
       `❌ Pure model generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
     );
     // Don't throw - pure model generation failure shouldn't stop the main generation
-  }
-}
-
-/**
- * Convert a parsed JSON object to a Zod schema string
- */
-function convertObjectToZodSchema(obj: Record<string, any>): string {
-  const entries = Object.entries(obj).map(([key, value]) => {
-    const zodType = inferZodTypeFromValue(value);
-    return `${JSON.stringify(key)}: ${zodType}`;
-  });
-
-  return `{ ${entries.join(', ')} }`;
-}
-
-/**
- * Convert a parsed JSON array to a Zod schema string
- */
-function convertArrayToZodSchema(arr: any[]): string {
-  if (arr.length === 0) {
-    return 'z.unknown()';
-  }
-
-  // For simplicity, infer the type from the first element
-  // In practice, you might want to validate all elements have the same type
-  const firstElementType = inferZodTypeFromValue(arr[0]);
-  return firstElementType;
-}
-
-/**
- * Infer a Zod type from a JavaScript value
- */
-function inferZodTypeFromValue(value: any): string {
-  if (value === null) {
-    return 'z.null()';
-  }
-
-  switch (typeof value) {
-    case 'string':
-      return 'z.string()';
-    case 'number':
-      return Number.isInteger(value) ? 'z.number().int()' : 'z.number()';
-    case 'boolean':
-      return 'z.boolean()';
-    case 'object':
-      if (Array.isArray(value)) {
-        return `z.array(${convertArrayToZodSchema(value)})`;
-      } else {
-        return `z.object(${convertObjectToZodSchema(value)})`;
-      }
-    default:
-      return 'z.unknown()';
   }
 }
 

@@ -25,6 +25,45 @@ Custom variant field building applies:
 - Additional validations from variant def or `@zod` doc comments
 - Enum imports resolved relative to variants directory
 
+### `@zod` Rules in Array-Based Variants
+
+A field gets the rules from `additionalValidation`, then the ones from its `@zod` comment. They are emitted as you wrote them, so every method of the field's Zod type works:
+
+```json
+{
+  "variants": [
+    {
+      "name": "input",
+      "suffix": "Input",
+      "additionalValidation": { "name": "@zod.max(50)" }
+    }
+  ]
+}
+```
+
+```prisma
+model User {
+  id   Int     @id
+  /// @zod.min(2)
+  name String?
+  /// @zod.min(1)
+  /// @zod.default(20)
+  size Int?
+}
+```
+
+```typescript
+export const UserInputSchema = z.object({
+  id: z.number().int(),
+  name: z.string().max(50).min(2).optional().nullable(),
+  size: z.number().int().min(1).optional().default(20)
+}).strict();
+```
+
+- On an optional field, the rules check a value that is there. A default still applies to a missing one.
+- `@zod.custom.use(...)` replaces the field's type and all rules except the ones chained behind it. If `additionalValidation` and the comment both have one, `additionalValidation` wins.
+- `removeValidation: true` leaves all of these rules out.
+
 ## Suffix Semantics
 
 For **object-based** variants, `suffix` renames the exported const, not the file. The file name is always `variants/<variant>/<Model>.<variant>.ts`, so `variants.pure.suffix = ".model"` produces `variants/pure/User.pure.ts` exporting `UserModelSchema`.

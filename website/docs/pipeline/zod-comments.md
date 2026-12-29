@@ -470,7 +470,7 @@ export const UserSchema = z.object({
 ```
 
 :::caution
-Field-level `@zod.import(...).custom.use(...)` is honored in pure model schemas (`models/*.schema.ts`) and in CRUD object schemas. It is **not** applied in variant files (`variants/pure`, `variants/input`, `variants/result`), which only pick up regular `@zod.*` validation chains — a field annotated this way comes out as its plain base type there. Model-level `@zod.import([...]).refine(...)` *is* applied to pure and result variants.
+Field-level `@zod.import(...).custom.use(...)` is honored in pure model schemas (`models/*.schema.ts`) and in CRUD object schemas. It is **not** applied in variant files (`variants/pure`, `variants/input`, `variants/result`), which only pick up regular `@zod.*` validation chains — a field annotated this way comes out as its plain base type there. [Array-based custom variants](../config/variants.md#zod-rules-in-array-based-variants) do apply it. Model-level `@zod.import([...]).refine(...)` *is* applied to pure and result variants.
 :::
 
 ### Import Features
