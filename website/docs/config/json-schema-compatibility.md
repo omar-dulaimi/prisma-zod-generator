@@ -85,6 +85,18 @@ z.number().int()
 - `bigIntFormat: "string"` - Represents as string (default, preserves precision)
 - `bigIntFormat: "number"` - Represents as number (potential precision loss)
 
+### `@zod` Bounds on DateTime and BigInt
+
+Bounds such as `@zod.min(100)` on a `BigInt`, or `@zod.min(new Date("2020-01-01"))` on a `DateTime`, compare the value and not the text. In pure models, the string formats emit them as a refinement:
+
+```typescript
+// /// @zod.min(100)
+z.string().regex(/^\d+$/, "Invalid bigint string")
+  .refine((v) => !/^-?\d+$/.test(v) || BigInt(v) >= BigInt("100"), 'Too small: expected bigint to be >=100')
+```
+
+JSON Schema has no keyword for this, so `z.toJSONSchema()` leaves the bound out. With `bigIntFormat: "number"` it stays a regular `.min(100)`, which converts to `minimum`.
+
 ### Bytes Fields
 
 **Default Behavior:**

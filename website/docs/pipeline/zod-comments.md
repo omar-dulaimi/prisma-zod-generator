@@ -857,8 +857,8 @@ The generator automatically detects your Zod version:
 
 | Method | Parameters | Description |
 |--------|------------|-------------|
-| `@zod.min(date)` | Date | Minimum date |
-| `@zod.max(date)` | Date | Maximum date |
+| `@zod.min(date)` | Date, optional error message | Minimum date |
+| `@zod.max(date)` | Date, optional error message | Maximum date |
 
 ### Field Modifiers
 
