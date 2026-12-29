@@ -9,7 +9,11 @@ import {
   checkModelHasEnabledModelRelation,
   isFindManySchemaEmitted,
 } from './helpers/model-helpers';
-import { processModelsWithZodIntegration, type EnhancedModelInfo } from './helpers/zod-integration';
+import {
+  processModelsWithZodIntegration,
+  type EnhancedFieldInfo,
+  type EnhancedModelInfo,
+} from './helpers/zod-integration';
 import type { CustomImport } from './parsers/zod-comments';
 import { SchemaEnumWithValues, TransformerParams } from './types';
 import {
@@ -2375,13 +2379,18 @@ export default class Transformer {
      */
     allowNativeMaxLength = true,
   ) {
+    if (inputType.isList) {
+      return this.wrapListWithZodValidators(
+        mainValidator,
+        field,
+        inputType,
+        skipZodAnnotations,
+        allowNativeMaxLength,
+      );
+    }
+
     let line: string = mainValidator;
     let hasEnhancedZodSchema = false;
-    // Track when we composed from a dot-prefixed validation chain (e.g., ".min(1)")
-    // This helps us place array() in the correct position for list fields
-    let composedFromChainOnly = false;
-    let composedBaseForChain: string | null = null;
-    let composedChainOnly: string | null = null;
 
     // Re-enabled @zod comment validations
     try {
@@ -2397,13 +2406,9 @@ export default class Transformer {
           // When the annotation is a dot-prefixed chain (e.g., .min(1)),
           // always compose it with the base (whether the base is a reference
           // or a z.* constructor). This avoids producing chain-only sequences
-          // like ".min(1)" and preserves proper ordering for lists where
-          // we later need to place array() before the chain.
+          // like ".min(1)".
           if (base && isChainOnly) {
             line = `${base}${chain}`;
-            composedFromChainOnly = true;
-            composedBaseForChain = base;
-            composedChainOnly = chain;
           } else {
             // Otherwise, use the provided validations as-is (covers full schemas
             // like z.email(), z.enum([...]), z.array(...).min(), etc.)
@@ -2440,39 +2445,6 @@ export default class Transformer {
       }
     }
 
-    if (inputType.isList) {
-      if (inputType.type === 'DateTime') {
-        // In JSON Schema compatibility mode, Date is not representable; use string[]
-        if (Transformer.isJsonSchemaModeEnabled()) {
-          const { dateTimeFormat } = Transformer.getJsonSchemaOptions();
-          const format = dateTimeFormat || 'isoString';
-          const strExpr =
-            format === 'isoDate'
-              ? 'z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/,"Invalid ISO date")'
-              : 'z.string().regex(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/,"Invalid RFC3339 date-time")';
-          line = `${strExpr}.array()`;
-        } else {
-          // For DateTime lists, support both Date and ISO datetime arrays
-          const cfg = Transformer.getGeneratorConfig();
-          const target = (cfg?.zodImportTarget ?? 'auto') as 'auto' | 'v3' | 'v4';
-          const datetimeValidator = target === 'v4' ? 'z.iso.datetime()' : 'z.string().datetime()';
-          line = `z.union([z.date().array(), ${datetimeValidator}.array()])`;
-        }
-      } else {
-        // Append array() only once to avoid duplication. Do NOT treat z.array(...)
-        // as an existing .array() call — tests expect a trailing .array() even if
-        // the base is already wrapped with z.array(...).
-        if (!line.includes('.array()')) {
-          if (composedFromChainOnly && composedBaseForChain && composedChainOnly) {
-            // Compose as: Base.array().<chain> then allow the final safety to normalize
-            line = `${composedBaseForChain}.array()${composedChainOnly}`;
-          } else {
-            line += '.array()';
-          }
-        }
-      }
-    }
-
     // Handle optionality correctly - add .optional() before any validations if field is optional
     if (!field.isRequired) {
       if (hasEnhancedZodSchema) {
@@ -2503,10 +2475,59 @@ export default class Transformer {
       }
     }
 
-    // Final safety: collapse any accidental duplicate array() chaining (e.g., .array().array())
-    line = line.replace(/(\.array\(\))+$/, '.array()');
-
     return line;
+  }
+
+  /**
+   * Build the schema of a list. Its `@zod` rules are about the list, while a native
+   * `@db.VarChar(n)` limits each element: `z.string().max(n).array().min(1)`.
+   */
+  private wrapListWithZodValidators(
+    elementSchema: string,
+    field: PrismaDMMF.SchemaArg,
+    inputType: PrismaDMMF.SchemaArg['inputTypes'][0],
+    skipZodAnnotations: boolean,
+    allowNativeMaxLength: boolean,
+  ): string {
+    const optional = field.isRequired ? '' : '.optional()';
+
+    // `@zod.custom.use()` with a list schema already stands for the whole list
+    if (
+      /^\w+\.array\(|\.array\(\)/.test(elementSchema) &&
+      elementSchema === this.getCustomSchemaForField(field.name)
+    ) {
+      return `${elementSchema}${optional}`;
+    }
+
+    const annotatedField = skipZodAnnotations ? null : this.findAnnotatedField(field.name, field);
+    const rules = annotatedField?.listRules ?? '';
+
+    if (inputType.type === 'DateTime') {
+      // In JSON Schema compatibility mode, Date is not representable; use string[]
+      if (Transformer.isJsonSchemaModeEnabled()) {
+        const { dateTimeFormat } = Transformer.getJsonSchemaOptions();
+        const format = dateTimeFormat || 'isoString';
+        const strExpr =
+          format === 'isoDate'
+            ? 'z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/,"Invalid ISO date")'
+            : 'z.string().regex(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/,"Invalid RFC3339 date-time")';
+        return `${strExpr}.array()${rules}${optional}`;
+      }
+
+      // For DateTime lists, support both Date and ISO datetime arrays. A union has no `.min()`,
+      // so each of the two gets the rules.
+      const target = Transformer.getGeneratorConfig()?.zodImportTarget ?? 'auto';
+      const datetimeValidator = target === 'v4' ? 'z.iso.datetime()' : 'z.string().datetime()';
+      return `z.union([z.date().array()${rules}, ${datetimeValidator}.array()${rules}])${optional}`;
+    }
+
+    let list = elementSchema;
+    if (inputType.type === 'String' && allowNativeMaxLength) {
+      const maxLength = this.extractMaxLengthFromNativeType(field);
+      if (maxLength !== null) list = this.replaceAllMaxConstraints(list, maxLength);
+    }
+    if (!list.includes('.array()')) list += '.array()';
+    return `${list}${rules}${optional}`;
   }
 
   addSchemaImport(name: string) {
@@ -2820,6 +2841,14 @@ export default class Transformer {
     fieldName: string,
     field?: PrismaDMMF.SchemaArg,
   ): string | null {
+    return this.findAnnotatedField(fieldName, field)?.zodSchema ?? null;
+  }
+
+  /** Find the model field that a member stands for, if it has valid `@zod` rules */
+  private findAnnotatedField(
+    fieldName: string,
+    field?: PrismaDMMF.SchemaArg,
+  ): EnhancedFieldInfo | null {
     if (Transformer.isSortDirectionMember(field)) {
       return null;
     }
@@ -2867,9 +2896,9 @@ export default class Transformer {
       return null;
     }
 
-    // Return the Zod schema if it has annotations and is valid
+    // Only if it has annotations and is valid
     if (enhancedField.hasZodAnnotations && enhancedField.zodSchema) {
-      return enhancedField.zodSchema;
+      return enhancedField;
     }
 
     return null;

@@ -103,12 +103,12 @@ model ArrayModelV3 {
 
             // For String[] arrays, .min should apply to the array wrapper (union branch)
             expect(content).toMatch(
-              /searchArea:\s*z\.union\(\[.*z\.array\(z\.string\(\)\)\.min\(1, 'Veuillez selectionner au moins un element'\)\.array\(\)\]\)/s,
+              /searchArea:\s*z\.union\(\[.*z\.string\(\)\.array\(\)\.min\(1, 'Veuillez selectionner au moins un element'\)\]\)/s,
             );
 
             // For enum[] arrays, .min should apply to the array wrapper (union branch)
             expect(content).toMatch(
-              /propertyWear:\s*z\.union\(\[.*z\.array\(WearTypeSchema\)\.min\(1, 'Veuillez selectionner au moins un element'\)\.array\(\)\]\)/s,
+              /propertyWear:\s*z\.union\(\[.*WearTypeSchema\.array\(\)\.min\(1, 'Veuillez selectionner au moins un element'\)\]\)/s,
             );
           }
         } finally {
@@ -169,12 +169,12 @@ model ArrayModelV4 {
             // For String[] arrays, .min should apply to the array wrapper (union branch)
             // (v4 emits object-ref unions getter-wrapped for lazy resolution — issue #377)
             expect(content).toMatch(
-              /get\s+searchArea\s*\(\)\s*\{\s*return\s+z\.union\(\[.*z\.array\(z\.string\(\)\)\.min\(1, 'Veuillez selectionner au moins un element'\)\.array\(\)\]\)/s,
+              /get\s+searchArea\s*\(\)\s*\{\s*return\s+z\.union\(\[.*z\.string\(\)\.array\(\)\.min\(1, 'Veuillez selectionner au moins un element'\)\]\)/s,
             );
 
             // For enum[] arrays, .min should apply to the array wrapper (union branch)
             expect(content).toMatch(
-              /get\s+propertyWear\s*\(\)\s*\{\s*return\s+z\.union\(\[.*z\.array\(WearTypeV4Schema\)\.min\(1, 'Veuillez selectionner au moins un element'\)\.array\(\)\]\)/s,
+              /get\s+propertyWear\s*\(\)\s*\{\s*return\s+z\.union\(\[.*WearTypeV4Schema\.array\(\)\.min\(1, 'Veuillez selectionner au moins un element'\)\]\)/s,
             );
           }
         } finally {
