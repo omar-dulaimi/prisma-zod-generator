@@ -1,3 +1,9 @@
+## [3.4.0](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.3.3...v3.4.0) (2026-12-29)
+
+### 🚀 Features
+
+* **config:** add inputCoercion option for numeric and boolean types ([#416](https://github.com/omar-dulaimi/prisma-zod-generator/issues/416)) ([c77a1aa](https://github.com/omar-dulaimi/prisma-zod-generator/commit/c77a1aa3548930d0375110d86cf34038f0b06e18)), closes [#414](https://github.com/omar-dulaimi/prisma-zod-generator/issues/414)
+
 ## [3.3.3](https://github.com/omar-dulaimi/prisma-zod-generator/compare/v3.3.2...v3.3.3) (2026-12-29)
 
 ### 🐛 Bug Fixes
