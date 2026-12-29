@@ -349,8 +349,6 @@ model ArrayValidation {
   coords  Float[]
   /// @zod.nonempty()
   colors  String[]
-  /// @zod.nullable()
-  options String[]?
 }
 ```
 
@@ -361,7 +359,6 @@ export const ArrayValidationCreateInputSchema = z.object({
   items: z.string().array().max(10),
   coords: z.number().array().length(3),
   colors: z.string().array().nonempty(),
-  options: z.string().array().nullable().optional(),
 });
 ```
 
@@ -514,7 +511,7 @@ messages: z.array(
 ).default([]),
 ```
 
-This short-circuits other annotations for that field.
+This short-circuits other annotations for that field. On a list field, the schema stands for the whole list, so write `z.array(TagSchema)` rather than `TagSchema`.
 
 Note the default: a `Json` literal default whose text parses as JSON is inlined raw (`.default([])`, not `.default('[]')`) so it validates against the schema it is attached to. `.default(...)` also lands after the whole validation chain. `.default(...)` is only emitted in pure model schemas — CRUD inputs make defaulted fields `.optional()` instead. See [Literal Defaults](./special-types.md#literal-defaults) for the per-type rules.
 
@@ -759,12 +756,14 @@ export const AccountCreateInputSchema = z.object({
 
 ### Array Support
 
-Native constraints are applied to array elements:
+Native constraints are applied to array elements, while `@zod` rules apply to the array:
 
 ```prisma
 model Tags {
-  id    String   @id @default(cuid())
-  names String[] @db.VarChar(50)  // Each string max 50 chars
+  id      String   @id @default(cuid())
+  names   String[] @db.VarChar(50)  // Each string max 50 chars
+  /// @zod.max(3)
+  aliases String[] @db.VarChar(50)  // Up to 3 strings, each max 50 chars
 }
 ```
 
@@ -773,6 +772,7 @@ Generated schema:
 ```ts
 export const TagsCreateInputSchema = z.object({
   names: z.string().max(50).array(),
+  aliases: z.string().max(50).array().max(3),
 });
 ```
 

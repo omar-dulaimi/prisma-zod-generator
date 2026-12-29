@@ -27,6 +27,8 @@ export interface EnhancedFieldInfo {
   field: DMMF.Field;
   hasZodAnnotations: boolean;
   zodSchema?: string;
+  /** The rules of a list field without its type, such as `.min(1)` */
+  listRules?: string;
   zodImports: Set<string>;
   zodErrors: string[];
   fallbackToDefault: boolean;
@@ -265,6 +267,9 @@ function processFieldWithZodIntegration(
     if (schemaResult.isValid) {
       enhancedField.hasZodAnnotations = true;
       enhancedField.zodSchema = schemaResult.schemaChain;
+      if (field.isList && schemaResult.schemaChain.startsWith(baseType)) {
+        enhancedField.listRules = schemaResult.schemaChain.slice(baseType.length);
+      }
       enhancedField.zodImports = schemaResult.imports;
     } else {
       enhancedField.zodErrors.push(...schemaResult.errors);
