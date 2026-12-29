@@ -1185,10 +1185,11 @@ async function generateObjectSchemas(inputObjectTypes: DMMF.InputType[], models:
     logger.debug(`  - ${t.name}: fields [${t.fields.map((f) => f.name).join(', ')}]`);
   });
 
-  for (let i = 0; i < inputObjectTypes.length; i += 1) {
-    const originalFields = inputObjectTypes[i]?.fields;
-    const name = inputObjectTypes[i]?.name;
+  const typesByName = new Map(inputObjectTypes.map((type) => [type.name, type]));
+  const typesToWrite = new Set(inputObjectTypes.filter(({ name }) => isObjectSchemaEnabled(name)));
 
+  // The set grows while it is looped over: see the end of the loop
+  for (const { name, fields: originalFields } of typesToWrite) {
     // Debug specific type
     if (name === 'PostUpdateManyWithWhereWithoutAuthorInput') {
       logger.debug(`\n🔍 DEBUG: Found ${name}`);
@@ -1196,12 +1197,6 @@ async function generateObjectSchemas(inputObjectTypes: DMMF.InputType[], models:
       originalFields?.forEach((field) => {
         logger.debug(`  - ${field.name}: ${field.inputTypes.map((t) => t.type).join(' | ')}`);
       });
-    }
-
-    // Filter object schemas based on enabled models
-    if (name && !isObjectSchemaEnabled(name)) {
-      logger.debug(`[DEBUG] Skipping object schema: ${name} (disabled by config)`);
-      continue;
     }
 
     // Apply field filtering before creating transformer
@@ -1226,6 +1221,13 @@ async function generateObjectSchemas(inputObjectTypes: DMMF.InputType[], models:
 
     const transformer = new Transformer({ name, fields: filteredFields, models });
     await transformer.generateObjectSchema();
+
+    // Limiting a model's operations leaves out schemas that other models still import. Loading
+    // any file that imports a missing one fails, so write those too.
+    for (const importedName of transformer.schemaImports) {
+      const importedType = typesByName.get(importedName);
+      if (importedType) typesToWrite.add(importedType);
+    }
   }
 }
 

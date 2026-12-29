@@ -5,7 +5,7 @@ import {
   checkModelHasEnabledModelRelation,
   getEnabledModels,
   getEnabledRelationFields,
-  isOperationEnabledForModel,
+  isFindManySchemaEmitted,
 } from './model-helpers';
 
 export function addMissingInputObjectTypesForInclude(
@@ -36,11 +36,6 @@ function generateModelIncludeInputObjectTypes(models: DMMF.Model[], isGenerateSe
   for (const model of models) {
     const { name: modelName } = model;
 
-    // Skip if model doesn't support include/select operations
-    if (!shouldGenerateIncludeForModel(modelName)) {
-      continue;
-    }
-
     const fields: DMMF.SchemaArg[] = [];
 
     // Only include enabled relation fields
@@ -49,11 +44,9 @@ function generateModelIncludeInputObjectTypes(models: DMMF.Model[], isGenerateSe
     for (const modelField of enabledRelationFields) {
       const { name: modelFieldName, isList, type } = modelField;
 
-      // Check if the target model has findMany enabled for list relations
+      // A list relation takes the target's findMany arguments when their schema exists
       const targetArgsType =
-        isList && isOperationEnabledForModel(type, 'findMany')
-          ? `${type}FindManyArgs`
-          : `${type}Args`;
+        isList && isFindManySchemaEmitted(type) ? `${type}FindManyArgs` : `${type}Args`;
 
       const field: DMMF.SchemaArg = {
         isParameterizable: false,
@@ -125,16 +118,4 @@ function generateModelIncludeInputObjectTypes(models: DMMF.Model[], isGenerateSe
     modelIncludeInputObjectTypes.push(modelIncludeInputObjectType);
   }
   return modelIncludeInputObjectTypes;
-}
-
-/**
- * Check if include schema should be generated for a model
- */
-export function shouldGenerateIncludeForModel(modelName: string): boolean {
-  return (
-    Transformer.isModelEnabled(modelName) &&
-    (isOperationEnabledForModel(modelName, 'findUnique') ||
-      isOperationEnabledForModel(modelName, 'findFirst') ||
-      isOperationEnabledForModel(modelName, 'findMany'))
-  );
 }

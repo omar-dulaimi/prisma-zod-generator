@@ -237,4 +237,66 @@ model User {
     },
     GENERATION_TIMEOUT,
   );
+
+  it(
+    'should load the root index when emit.crud is false and a model has a list relation',
+    async () => {
+      // Select and Include reach a list relation through findManyPost.schema.ts, which is only
+      // written with CRUD on. Loading the index is the only way to notice a missing file.
+      const env = await TestEnvironment.createTestEnv('emit-no-crud-list-relation');
+      try {
+        writeFileSync(join(env.testDir, 'config.json'), JSON.stringify({ emit: { crud: false } }));
+        writeFileSync(
+          env.schemaPath,
+          `datasource db {
+  provider = "sqlite"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+generator zod {
+  provider = "node ./lib/generator.js"
+  output   = "${env.outputDir}/schemas"
+  config   = "./config.json"
+}
+
+model User {
+  id    Int    @id @default(autoincrement())
+  posts Post[]
+}
+
+model Post {
+  id       Int  @id @default(autoincrement())
+  author   User @relation(fields: [authorId], references: [id])
+  authorId Int
+}
+`,
+        );
+        await env.runGeneration();
+
+        const base = join(env.outputDir, 'schemas');
+        expect(existsSync(join(base, 'findManyPost.schema.ts'))).toBe(false);
+        const index = (await import(join(base, 'index.ts'))) as Record<
+          string,
+          { safeParse: (value: unknown) => { success: boolean } }
+        >;
+        const accepts = (name: string, value: unknown) => index[name].safeParse(value).success;
+
+        expect(accepts('UserWhereInputObjectZodSchema', { posts: { some: { id: 1 } } })).toBe(true);
+        expect(accepts('UserWhereInputObjectZodSchema', { posts: { some: { id: 'x' } } })).toBe(
+          false,
+        );
+        for (const name of ['UserSelectObjectZodSchema', 'UserIncludeObjectZodSchema']) {
+          expect(accepts(name, { posts: true })).toBe(true);
+          expect(accepts(name, { posts: { select: { id: true } } })).toBe(true);
+          expect(accepts(name, { posts: { select: { nope: true } } })).toBe(false);
+        }
+      } finally {
+        await env.cleanup();
+      }
+    },
+    GENERATION_TIMEOUT,
+  );
 });
